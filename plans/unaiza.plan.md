@@ -4,7 +4,7 @@
 **You own:** the WhatsApp Business Cloud API integration, the webhook layer,
 code-switched (Urdu / English / Roman Urdu) intent extraction, product resolution,
 and the multi-turn dialogue (including negotiation dialogue).
-**Frontend counterpart:** [`unaiza.plan.md`](https://github.com/sameerzuberi991/OrderWise-Frontend/blob/main/unaiza.plan.md) in `OrderWise-Frontend`.
+**Frontend counterpart:** [`unaiza.plan.md`](https://github.com/sameerzuberi991/OrderWise-Frontend/blob/main/plans/unaiza.plan.md) in `OrderWise-Frontend`.
 
 ---
 

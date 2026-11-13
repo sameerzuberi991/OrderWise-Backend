@@ -4,7 +4,7 @@
 **You own:** the proactive sales & engagement engine (discounts, reorder reminders,
 pricing, negotiation), its explanations, trace logging, and the LLM-as-judge
 evaluation. This is the project's core academic contribution.
-**Frontend counterpart:** [`faizan.plan.md`](https://github.com/sameerzuberi991/OrderWise-Frontend/blob/main/faizan.plan.md) in `OrderWise-Frontend`.
+**Frontend counterpart:** [`faizan.plan.md`](https://github.com/sameerzuberi991/OrderWise-Frontend/blob/main/plans/faizan.plan.md) in `OrderWise-Frontend`.
 
 ---
 

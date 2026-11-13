@@ -1,0 +1,69 @@
+"""All settings in one place, read from the environment / .env (see .env.example)."""
+from functools import lru_cache
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEV_JWT_SECRET = "dev-only-secret-change-me-before-deploying-0000"
+
+
+class Settings(BaseSettings):
+    # extra="ignore": the Node prototype's variables live in the same .env file.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    env: str = "development"  # development | test | production
+
+    # --- database (Supabase Postgres connection string) ---
+    database_url: str = ""
+
+    # --- auth ---
+    jwt_secret: str = DEV_JWT_SECRET
+    jwt_expire_minutes: int = 60 * 24 * 7
+
+    # --- web app origins allowed by CORS, comma-separated ---
+    cors_origins: str = "http://localhost:5173"
+
+    # --- Redis + Celery ---
+    redis_url: str = "redis://localhost:6379/0"
+    celery_eager: bool = False  # true = run tasks inline, no Redis or worker needed
+
+    # --- LLM (intent extraction, explanations) ---
+    anthropic_api_key: str = ""
+    claude_model: str = "claude-opus-5-5"
+
+    # --- WhatsApp Business Cloud API (Meta) ---
+    whatsapp_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_verify_token: str = "orderwise-verify"
+    whatsapp_app_secret: str = ""  # for X-Hub-Signature-256
+
+    # --- seed data ---
+    demo_phone: str = "923001111111"
+    seed_pin: str = ""  # PIN given to every seeded login; required by `python -m app.seed`
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _blank_secret_means_dev_default(cls, value: str) -> str:
+        # `JWT_SECRET=` left empty in .env must never mean "sign tokens with an empty key".
+        return value.strip() or DEV_JWT_SECRET
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        """Supabase gives `postgresql://...`; SQLAlchemy needs the driver named."""
+        url = self.database_url
+        for prefix in ("postgresql://", "postgres://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix):]
+        return url
+
+
+@lru_cache
+def get_settings() -> Settings:
+    settings = Settings()
+    if settings.env == "production" and settings.jwt_secret == DEV_JWT_SECRET:
+        raise RuntimeError("Set JWT_SECRET before running in production.")
+    return settings

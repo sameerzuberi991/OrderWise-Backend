@@ -1,0 +1,25 @@
+# Local services for development. Supabase stays the shared database; this is
+# for working offline or without touching shared data.
+#
+#   docker compose up -d redis        # Redis only (Celery broker + WhatsApp sessions)
+#   docker compose up -d              # Redis + a local Postgres with pgvector
+#
+# Local Postgres: apply the schema once, then seed:
+#   docker compose exec -T db psql -U orderwise -d orderwise < schema.sql
+#   python -m app.seed
+services:
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: orderwise
+      POSTGRES_PASSWORD: orderwise
+      POSTGRES_DB: orderwise
+    ports: ["5432:5432"]
+    volumes: ["orderwise_pg:/var/lib/postgresql/data"]
+
+volumes:
+  orderwise_pg:

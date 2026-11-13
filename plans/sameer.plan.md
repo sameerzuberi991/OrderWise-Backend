@@ -4,7 +4,7 @@
 **You own (backend side):** the APIs behind the retailer and distributor dashboards,
 khata (credit ledger), invoice reconciliation (OCR and manual entry), and the
 offline-sync API for the mobile app.
-**Frontend counterpart:** [`sameer.plan.md`](https://github.com/sameerzuberi991/OrderWise-Frontend/blob/main/sameer.plan.md) in `OrderWise-Frontend`.
+**Frontend counterpart:** [`sameer.plan.md`](https://github.com/sameerzuberi991/OrderWise-Frontend/blob/main/plans/sameer.plan.md) in `OrderWise-Frontend`.
 Most of your work is there.
 
 ---

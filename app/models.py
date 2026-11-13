@@ -1,0 +1,168 @@
+"""ORM models for every shared table. `schema.sql` is the source of truth for the
+database itself; keep the two in step when you add a column."""
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Optional
+
+from sqlalchemy import (JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric,
+                        Text, Uuid, func)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+PK = BigInteger().with_variant(Integer, "sqlite")
+Json = JSON().with_variant(JSONB, "postgresql")
+Money = Numeric(12, 2)
+Timestamp = DateTime(timezone=True)
+
+
+# ---------------------------------------------------------------- core (from the prototype)
+class Retailer(Base):
+    __tablename__ = "retailers"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    phone: Mapped[str] = mapped_column(Text, unique=True)  # digits with country code: 923001234567
+    area: Mapped[str] = mapped_column(Text)
+    segment: Mapped[Optional[str]] = mapped_column(Text)  # e.g. gold / regular; used by offers
+
+
+class Product(Base):
+    __tablename__ = "products"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    sku: Mapped[str] = mapped_column(Text, unique=True)
+    category: Mapped[Optional[str]] = mapped_column(Text)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))  # list price, PKR
+    price_floor: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 2))  # never sell below this
+    stock_level: Mapped[int] = mapped_column(Integer, default=0)
+    expiry_flag: Mapped[bool] = mapped_column(Boolean, default=False)
+    expiry_date: Mapped[Optional[date]] = mapped_column(Date)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ProductAlias(Base):
+    """Other names a retailer might type for a product (Roman Urdu, shorthand)."""
+    __tablename__ = "product_aliases"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
+    alias: Mapped[str] = mapped_column(Text)
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    retailer_id: Mapped[int] = mapped_column(ForeignKey("retailers.id"))
+    status: Mapped[str] = mapped_column(Text, default="pending")  # pending | fulfilled
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    quantity: Mapped[int] = mapped_column(Integer)
+    unit_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 2))  # price charged at order time
+
+
+# ---------------------------------------------------------------- auth
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    phone: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text)  # retailer | distributor
+    retailer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("retailers.id", ondelete="CASCADE"))
+    pin_hash: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
+# ---------------------------------------------------------------- engine (Faizan)
+class Offer(Base):
+    __tablename__ = "offers"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    product_id: Mapped[Optional[int]] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
+    category: Mapped[Optional[str]] = mapped_column(Text)  # applies to a category when product_id is null
+    discount_type: Mapped[str] = mapped_column(Text)  # percent | flat
+    discount_value: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    min_qty: Mapped[int] = mapped_column(Integer, default=1)
+    retailer_segment: Mapped[Optional[str]] = mapped_column(Text)  # null = every retailer
+    starts_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    ends_at: Mapped[Optional[datetime]] = mapped_column(Timestamp)
+    stackable: Mapped[bool] = mapped_column(Boolean, default=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class DecisionTrace(Base):
+    """One row per decision. Shared by the engine and by reconciliation."""
+    __tablename__ = "decision_traces"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    kind: Mapped[str] = mapped_column(Text)  # engine | reconciliation
+    action: Mapped[str] = mapped_column(Text)
+    retailer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("retailers.id", ondelete="SET NULL"))
+    inputs: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    rules_fired: Mapped[list[str]] = mapped_column(Json, default=list)
+    outcome: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    model: Mapped[Optional[str]] = mapped_column(Text)
+    prompt_version: Mapped[Optional[str]] = mapped_column(Text)
+    latency_ms: Mapped[Optional[int]] = mapped_column(Integer)
+
+
+# ---------------------------------------------------------------- khata + reconciliation (Sameer)
+class KhataEntry(Base):
+    """Ledger line. Balance is always derived: debits - credits + adjustments."""
+    __tablename__ = "khata_entries"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    retailer_id: Mapped[int] = mapped_column(ForeignKey("retailers.id", ondelete="CASCADE"))
+    entry_type: Mapped[str] = mapped_column(Text)  # debit | credit | adjustment
+    amount: Mapped[Decimal] = mapped_column(Money)  # positive for debit/credit; signed for adjustment
+    order_id: Mapped[Optional[int]] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"))
+    note: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    retailer_id: Mapped[int] = mapped_column(ForeignKey("retailers.id", ondelete="CASCADE"))
+    source: Mapped[str] = mapped_column(Text)  # ocr | manual
+    status: Mapped[str] = mapped_column(Text, default="uploaded")  # uploaded|processing|extracted|reconciled|failed
+    file_path: Mapped[Optional[str]] = mapped_column(Text)
+    invoice_number: Mapped[Optional[str]] = mapped_column(Text)
+    invoice_date: Mapped[Optional[date]] = mapped_column(Date)
+    total: Mapped[Optional[Decimal]] = mapped_column(Money)
+    raw_text: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
+class InvoiceLine(Base):
+    __tablename__ = "invoice_lines"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"))
+    line_no: Mapped[int] = mapped_column(Integer)
+    description: Mapped[str] = mapped_column(Text)
+    product_id: Mapped[Optional[int]] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    unit_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 2))
+    line_total: Mapped[Optional[Decimal]] = mapped_column(Money)
+
+
+class ReconciliationResult(Base):
+    __tablename__ = "reconciliation_results"
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"))
+    invoice_line_id: Mapped[Optional[int]] = mapped_column(ForeignKey("invoice_lines.id", ondelete="CASCADE"))
+    order_id: Mapped[Optional[int]] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"))
+    # matched | qty_mismatch | price_mismatch | missing_in_order | missing_in_invoice | total_mismatch
+    result: Mapped[str] = mapped_column(Text)
+    expected: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    actual: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    trace_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("decision_traces.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())

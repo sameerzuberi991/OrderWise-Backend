@@ -1,5 +1,5 @@
 -- OrderWise demo schema. Run once in the Supabase SQL editor (or psql).
--- DEMO: no RLS — the server is the only client and uses the service key.
+-- Row level security is on with no policies: only the server can reach these tables.
 
 create table if not exists retailers (
   id         bigint generated always as identity primary key,
@@ -40,3 +40,165 @@ create table if not exists order_items (
 create index if not exists idx_orders_created_at on orders (created_at desc);
 create index if not exists idx_order_items_order on order_items (order_id);
 create index if not exists idx_products_active on products (active);
+
+-- =====================================================================
+-- Shared foundation (FastAPI backend). Everything below is additive and
+-- safe to re-run; the Node prototype keeps working against the same DB.
+-- Mirrors app/models.py: change both together.
+-- =====================================================================
+
+-- pgvector: fuzzy product-name matching (WhatsApp NLU and invoice matching).
+-- Kept in Supabase's `extensions` schema, out of the public web API.
+create schema if not exists extensions;
+create extension if not exists vector with schema extensions;
+
+-- ---- additions to the prototype's tables -----------------------------
+alter table retailers   add column if not exists segment text;             -- e.g. gold / regular; used by offers
+alter table products    add column if not exists category text;
+alter table products    add column if not exists price_floor numeric(10,2); -- never sell below this
+alter table order_items add column if not exists unit_price numeric(10,2);  -- price charged at order time
+
+do $$ begin
+  alter table products add constraint products_floor_not_above_price
+    check (price_floor is null or price_floor <= unit_price);
+exception when duplicate_object then null; end $$;
+
+-- Other names a retailer might type for a product (Roman Urdu, shorthand).
+-- The embedding column is added by the NLU work once the embedding model is chosen.
+create table if not exists product_aliases (
+  id         bigint generated always as identity primary key,
+  product_id bigint not null references products(id) on delete cascade,
+  alias      text not null
+);
+
+-- ---- login and roles -------------------------------------------------
+-- retailers.phone is the identity: the WhatsApp number and the web login match on it.
+create table if not exists users (
+  id          bigint generated always as identity primary key,
+  phone       text not null unique,          -- digits with country code, e.g. 923001234567
+  name        text not null,
+  role        text not null check (role in ('retailer', 'distributor')),
+  retailer_id bigint references retailers(id) on delete cascade,
+  pin_hash    text not null,
+  active      boolean not null default true,
+  created_at  timestamptz not null default now(),
+  check (role <> 'retailer' or retailer_id is not null)
+);
+
+-- ---- engine (Faizan) -------------------------------------------------
+create table if not exists offers (
+  id               bigint generated always as identity primary key,
+  name             text not null,
+  product_id       bigint references products(id) on delete cascade,  -- null = use category (or everything)
+  category         text,
+  discount_type    text not null check (discount_type in ('percent', 'flat')),
+  discount_value   numeric(10,2) not null check (discount_value > 0),
+  min_qty          integer not null default 1 check (min_qty > 0),
+  retailer_segment text,                                              -- null = every retailer
+  starts_at        timestamptz not null default now(),
+  ends_at          timestamptz,                                       -- null = no end date
+  stackable        boolean not null default false,
+  active           boolean not null default true
+);
+
+-- One row per decision. The engine and reconciliation both write here.
+create table if not exists decision_traces (
+  id             uuid primary key default gen_random_uuid(),
+  created_at     timestamptz not null default now(),
+  kind           text not null check (kind in ('engine', 'reconciliation')),
+  action         text not null,
+  retailer_id    bigint references retailers(id) on delete set null,
+  inputs         jsonb not null default '{}',
+  rules_fired    jsonb not null default '[]',
+  outcome        jsonb not null default '{}',
+  explanation    text not null default '',
+  model          text,
+  prompt_version text,
+  latency_ms     integer
+);
+
+-- ---- khata and reconciliation (Sameer) --------------------------------
+-- Ledger lines; the balance is never stored, always derived (see the view).
+create table if not exists khata_entries (
+  id          bigint generated always as identity primary key,
+  retailer_id bigint not null references retailers(id) on delete cascade,
+  entry_type  text not null check (entry_type in ('debit', 'credit', 'adjustment')),
+  amount      numeric(12,2) not null,   -- positive for debit/credit; signed for adjustment
+  order_id    bigint references orders(id) on delete set null,
+  note        text,
+  created_at  timestamptz not null default now(),
+  check (amount <> 0 and (entry_type = 'adjustment' or amount > 0))
+);
+
+-- Positive balance = the retailer owes the distributor.
+create or replace view khata_balances as
+select r.id as retailer_id,
+       coalesce(sum(case k.entry_type when 'credit' then -k.amount else k.amount end), 0)::numeric(12,2) as balance
+from retailers r
+left join khata_entries k on k.retailer_id = r.id
+group by r.id;
+
+create table if not exists invoices (
+  id             bigint generated always as identity primary key,
+  retailer_id    bigint not null references retailers(id) on delete cascade,
+  source         text not null check (source in ('ocr', 'manual')),
+  status         text not null default 'uploaded'
+                 check (status in ('uploaded', 'processing', 'extracted', 'reconciled', 'failed')),
+  file_path      text,
+  invoice_number text,
+  invoice_date   date,
+  total          numeric(12,2),
+  raw_text       text,
+  created_at     timestamptz not null default now()
+);
+
+create table if not exists invoice_lines (
+  id          bigint generated always as identity primary key,
+  invoice_id  bigint not null references invoices(id) on delete cascade,
+  line_no     integer not null,
+  description text not null,
+  product_id  bigint references products(id) on delete set null,
+  quantity    numeric(10,2) not null,
+  unit_price  numeric(10,2),
+  line_total  numeric(12,2)
+);
+
+create table if not exists reconciliation_results (
+  id              bigint generated always as identity primary key,
+  invoice_id      bigint not null references invoices(id) on delete cascade,
+  invoice_line_id bigint references invoice_lines(id) on delete cascade,
+  order_id        bigint references orders(id) on delete set null,
+  result          text not null check (result in ('matched', 'qty_mismatch', 'price_mismatch',
+                  'missing_in_order', 'missing_in_invoice', 'total_mismatch')),
+  expected        jsonb not null default '{}',
+  actual          jsonb not null default '{}',
+  explanation     text not null default '',
+  trace_id        uuid references decision_traces(id) on delete set null,
+  created_at      timestamptz not null default now()
+);
+
+create index if not exists idx_orders_retailer on orders (retailer_id, created_at desc);
+create index if not exists idx_khata_retailer on khata_entries (retailer_id, created_at desc);
+create index if not exists idx_traces_created on decision_traces (created_at desc);
+create index if not exists idx_traces_retailer on decision_traces (retailer_id);
+create index if not exists idx_invoices_retailer on invoices (retailer_id, created_at desc);
+create index if not exists idx_product_aliases_product on product_aliases (product_id);
+
+-- ---- lock the tables to the server -------------------------------------
+-- Supabase exposes the public schema through its web API. Row level security
+-- with no policies means only the server (service key, or the direct Postgres
+-- connection) can read or write; the public anon key gets nothing.
+alter table retailers              enable row level security;
+alter table products               enable row level security;
+alter table orders                 enable row level security;
+alter table order_items            enable row level security;
+alter table product_aliases        enable row level security;
+alter table users                  enable row level security;
+alter table offers                 enable row level security;
+alter table decision_traces        enable row level security;
+alter table khata_entries          enable row level security;
+alter table invoices               enable row level security;
+alter table invoice_lines          enable row level security;
+alter table reconciliation_results enable row level security;
+-- Make the view obey the caller's permissions, not its owner's.
+alter view khata_balances set (security_invoker = true);

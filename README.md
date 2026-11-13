@@ -3,19 +3,100 @@
 API and WhatsApp agent for OrderWise (FYP, FAST-NUCES Karachi, 2026–27). The
 web dashboards live in [`OrderWise-Frontend`](https://github.com/sameerzuberi991/OrderWise-Frontend).
 
-> **Status:** Node + Express prototype. Per the proposal, the backend will move
-> to FastAPI (Python).
+> **Status:** moving from the Node + Express prototype to **FastAPI (Python)**.
+> The FastAPI app lives in `app/` and holds the shared foundation (settings,
+> database, login and roles, the shared formats). The prototype in the repo root
+> still serves the WhatsApp bot, orders, inventory and analytics until each is ported.
 
 ## Team plans
 
 Per-member plans for this repo (phases, order, and who does what, from the
 approved proposal):
 
-- [Unaiza](unaiza.plan.md): WhatsApp / NLU Lead
-- [Sameer](sameer.plan.md): Apps & Reconciliation Lead
-- [Faizan](faizan.plan.md): Core Engine Lead
+- [Unaiza](plans/unaiza.plan.md): WhatsApp / NLU Lead
+- [Sameer](plans/sameer.plan.md): Apps & Reconciliation Lead
+- [Faizan](plans/faizan.plan.md): Core Engine Lead
 
-## Setup
+## FastAPI backend (`app/`)
+
+Needs Python 3.11 or newer. macOS ships 3.9 and has no plain `python` command, so
+install a newer one first (`brew install python@3.12`), or use [uv](https://docs.astral.sh/uv/),
+which downloads it for you.
+
+Run these one line at a time, from the `OrderWise-Backend` folder.
+
+Create the environment and install (first time only):
+
+```bash
+python3.12 -m venv .venv
+```
+
+```bash
+source .venv/bin/activate
+```
+
+```bash
+pip install -e ".[dev]"
+```
+
+With uv instead, the first and third lines become `uv venv --python 3.12 .venv`
+and `uv pip install -e ".[dev]"`.
+
+Create your settings file, then open `.env` and fill in `DATABASE_URL`,
+`JWT_SECRET` and `SEED_PIN`:
+
+```bash
+cp .env.example .env
+```
+
+Load the demo data. This wipes and re-seeds every table (it replaces `npm run seed`):
+
+```bash
+python -m app.seed
+```
+
+Start the API. Docs are at http://localhost:8000/docs:
+
+```bash
+uvicorn app.main:app --reload --port 8000
+```
+
+Run the tests. They use an in-memory database, so they need no `.env` and no network:
+
+```bash
+pytest
+```
+
+In every new terminal, run `source .venv/bin/activate` again first; without it
+`python`, `pip`, `uvicorn` and `pytest` are not found.
+
+Apply `schema.sql` once in the Supabase SQL editor before seeding. It is additive
+and safe to re-run, and it also switches on pgvector.
+
+| Where | What |
+|---|---|
+| `app/contracts.py` | The shared formats: `Intent`, `Decision`, `DecisionTrace`, `Template`. Mirrored in the frontend's `src/types.ts`. |
+| `app/engine/` | `decide(intent, retailer)`. **Fake for now** (Faizan replaces it). |
+| `app/whatsapp/` | `send_message(phone, text or template)`. **Fake for now** (Unaiza replaces it). |
+| `app/identity.py` | Phone number to retailer, one rule for WhatsApp and the web app. |
+| `app/deps.py` | Login and role checks: `get_current_user`, `require_role`, `current_retailer_id`. |
+| `app/traces.py` | `record_trace` / `get_trace` for the `decision_traces` table. |
+| `app/models.py` | ORM models for every table in `schema.sql`. |
+| `app/celery_app.py`, `app/tasks.py` | Background jobs. `CELERY_EAGER=true` runs them inline without Redis. |
+| `docs/shared-decisions.md` | The team decisions these files encode, each still to be confirmed. |
+
+Endpoints so far: `POST /auth/login` (phone + PIN), `GET /auth/me`,
+`GET /retailers/me` (retailer), `GET /retailers` (distributor), `POST /dev/decide`
+(distributor, not in production), `GET /health`.
+
+**Demo logins** are created by the seed: the distributor is `923000000000`, the
+demo retailer is your `DEMO_PHONE`, and the PIN for all of them is the `SEED_PIN`
+you set in `.env`.
+
+**Redis and Celery:** `docker compose up -d redis`, set `CELERY_EAGER=false`, then
+`celery -A app.celery_app worker --loglevel=info`.
+
+## Setup (Node prototype)
 
 ```bash
 npm install
