@@ -96,3 +96,16 @@ def test_reorder_suggestions_explain_themselves(client, retailer_auth):
     s = client.get("/me/reorder-suggestions", headers=retailer_auth).json()
     assert 0 < len(s) <= 4
     assert all(x["quantity"] >= 1 and "usually" in x["explanation"] for x in s)
+
+
+def test_web_orders_are_marked_web(client, retailer_auth):
+    past = client.get("/me/orders", headers=retailer_auth).json()[-1]
+    body = client.post(f"/me/orders/{past['id']}/reorder", headers=retailer_auth).json()
+    assert body["order"]["source"] == "web"
+
+
+def test_khata_since_limits_lines_not_balance(client, retailer_auth):
+    full = client.get("/me/khata", headers=retailer_auth).json()
+    recent = client.get("/me/khata?since=2999-01-01", headers=retailer_auth).json()
+    assert recent["entries"] == [] and recent["balance"] == full["balance"]
+    assert client.get("/me/khata?since=not-a-date", headers=retailer_auth).status_code == 422

@@ -1,4 +1,5 @@
 """Order helpers shared by the distributor and retailer endpoints."""
+import uuid
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
@@ -21,7 +22,7 @@ def order_total(order: Order) -> Decimal:
 
 
 def load_orders(db: Session, *, retailer_id: int | None = None, order_id: int | None = None,
-                since: datetime | None = None, limit: int | None = None) -> Sequence[Order]:
+                status: str | None = None, since: datetime | None = None, limit: int | None = None) -> Sequence[Order]:
     """Orders newest first, with retailer, items and products loaded in a few queries."""
     q = (select(Order)
          .options(selectinload(Order.items).selectinload(OrderItem.product), selectinload(Order.retailer))
@@ -30,6 +31,8 @@ def load_orders(db: Session, *, retailer_id: int | None = None, order_id: int | 
         q = q.where(Order.retailer_id == retailer_id)
     if order_id is not None:
         q = q.where(Order.id == order_id)
+    if status is not None:
+        q = q.where(Order.status == status)
     if since is not None:
         q = q.where(Order.created_at >= since)
     if limit is not None:
@@ -50,8 +53,10 @@ def fulfil(db: Session, order: Order) -> None:
                           order_id=order.id, note=f"Order #{order.id} delivered"))
 
 
-def place_order(db: Session, retailer_id: int, wanted: list[tuple[int, int]]) -> tuple[Order | None, list[dict], list[dict]]:
+def place_order(db: Session, retailer_id: int, wanted: list[tuple[int, int]], *, source: str = "web",
+                trace_id: uuid.UUID | None = None) -> tuple[Order | None, list[dict], list[dict]]:
     """Create a pending order from (product_id, quantity) pairs, capped at what is in stock.
+    `source` is whatsapp or web; `trace_id` is the engine decision that priced it, if any.
     Returns (order or None, added lines, skipped lines). The caller commits."""
     merged: dict[int, int] = {}
     for pid, qty in wanted:  # the same product twice becomes one line
@@ -77,7 +82,7 @@ def place_order(db: Session, retailer_id: int, wanted: list[tuple[int, int]]) ->
 
     if not lines:
         return None, added, skipped
-    order = Order(retailer_id=retailer_id, status="pending", items=lines)
+    order = Order(retailer_id=retailer_id, status="pending", source=source, trace_id=trace_id, items=lines)
     db.add(order)
     db.flush()
     return order, added, skipped

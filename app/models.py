@@ -56,6 +56,8 @@ class Order(Base):
     retailer_id: Mapped[int] = mapped_column(ForeignKey("retailers.id"))
     status: Mapped[str] = mapped_column(Text, default="pending")  # pending | fulfilled
     created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    source: Mapped[str] = mapped_column(Text, default="whatsapp", server_default="whatsapp")  # whatsapp | web
+    trace_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("decision_traces.id", ondelete="SET NULL"))  # decision that priced it
 
     retailer: Mapped["Retailer"] = relationship()
     items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan", order_by="OrderItem.id")

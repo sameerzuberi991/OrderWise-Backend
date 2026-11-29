@@ -67,7 +67,8 @@ def test_phone_formats_normalise_to_one_identity(db):
         assert normalise_phone(raw) == "923001111111"
     retailer = retailer_for_phone(db, "0300 1111111")
     assert retailer.name == "Bismillah Kiryana Store"
-    assert retailer_context(retailer).segment == "gold"
+    ctx = retailer_context(retailer, db)
+    assert ctx.segment == "gold" and ctx.khata_balance > 0
     assert retailer_for_phone(db, "923009999999") is None
 
 

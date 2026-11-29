@@ -1,6 +1,6 @@
 """The logged-in retailer's own data. Every query is scoped by current_retailer_id,
 never by an id taken from the request."""
-from datetime import datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -34,6 +34,7 @@ class OrderItemOut(BaseModel):
 class OrderOut(BaseModel):
     id: int
     status: str
+    source: str
     created_at: datetime
     items: list[OrderItemOut]
     total: Money
@@ -76,7 +77,7 @@ class KhataOut(BaseModel):
 
 def order_out(order: Order) -> OrderOut:
     return OrderOut(
-        id=order.id, status=order.status, created_at=order.created_at,
+        id=order.id, status=order.status, source=order.source, created_at=order.created_at,
         items=[OrderItemOut(product_id=i.product_id, name=i.product.name, quantity=i.quantity,
                             unit_price=line_price(i), line_total=line_price(i) * i.quantity) for i in order.items],
         total=order_total(order))
@@ -87,7 +88,7 @@ def signed(entry: KhataEntry) -> Decimal:
 
 
 def _context(db: Session, retailer_id: int):
-    return retailer_context(db.get(Retailer, retailer_id))
+    return retailer_context(db.get(Retailer, retailer_id), db)
 
 
 @router.get("/orders", response_model=list[OrderOut])
@@ -113,8 +114,10 @@ def reorder(order_id: int, retailer_id: int = Depends(current_retailer_id), db: 
 
 
 @router.get("/khata", response_model=KhataOut)
-def my_khata(retailer_id: int = Depends(current_retailer_id), db: Session = Depends(get_db)):
-    """Balance and statement of dues. The balance is derived from every entry."""
+def my_khata(since: Optional[date] = None, retailer_id: int = Depends(current_retailer_id),
+             db: Session = Depends(get_db)):
+    """Balance and statement of dues. The balance is derived from every entry; `since`
+    (YYYY-MM-DD) limits the statement lines, not the balance."""
     entries = db.scalars(select(KhataEntry).where(KhataEntry.retailer_id == retailer_id)
                          .order_by(KhataEntry.created_at, KhataEntry.id)).all()
     running, lines = Decimal(0), []
@@ -122,7 +125,13 @@ def my_khata(retailer_id: int = Depends(current_retailer_id), db: Session = Depe
         running += signed(e)
         lines.append(KhataLine(id=e.id, created_at=e.created_at, entry_type=e.entry_type, amount=signed(e),
                                note=e.note, order_id=e.order_id, balance_after=running))
+    if since is not None:
+        lines = [l for l in lines if _day(l.created_at) >= since]
     return KhataOut(balance=running, entries=lines[::-1][:STATEMENT_LIMIT])
+
+
+def _day(ts: datetime) -> date:
+    return (ts.astimezone(timezone.utc) if ts.tzinfo else ts).date()
 
 
 @router.get("/offers", response_model=list[OfferView])

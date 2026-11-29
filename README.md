@@ -90,9 +90,9 @@ Endpoints (full list and shapes at `/docs`):
 | Who | Endpoints |
 |---|---|
 | Anyone | `POST /auth/login` (phone + PIN), `GET /auth/me`, `GET /health` |
-| Retailer | `GET /me/orders`, `POST /me/orders` (new order), `POST /me/orders/{id}/reorder` (one tap), `GET /me/khata` (balance + statement), `GET /me/offers`, `GET /me/reorder-suggestions`, `GET /retailers/me` |
+| Retailer | `GET /me/orders`, `POST /me/orders` (new order), `POST /me/orders/{id}/reorder` (one tap), `GET /me/khata?since=` (balance + statement), `GET /me/offers`, `GET /me/reorder-suggestions`, `GET /retailers/me` |
 | Retailer: invoices | `POST /me/invoices` (photo, read by OCR in the background), `POST /me/invoices/manual`, `GET /me/invoices`, `GET /me/invoices/{id}`, `POST /me/invoices/{id}/reconcile` (match another order), `POST /me/invoices/{id}/retry` |
-| Distributor | `GET /orders`, `GET /orders/products`, `POST /orders/{id}/fulfill` (takes stock, charges the khata), `/inventory` (list, add, edit, restock, remove, remove expired), `GET /analytics/summary`, `/analytics/orders-per-day`, `/analytics/top-products`, `GET /retailers`, `POST /dev/decide` (not in production) |
+| Distributor | `GET /orders?status=`, `POST /retailers/{id}/payments` (khata credit), `GET /orders/products`, `POST /orders/{id}/fulfill` (takes stock, charges the khata), `/inventory` (list, add, edit, restock, remove, remove expired), `GET /analytics/summary`, `/analytics/orders-per-day`, `/analytics/top-products`, `GET /retailers`, `POST /dev/decide` (not in production) |
 
 **Invoice reading (OCR)** needs Tesseract on the machine running the API:
 `brew install tesseract`, plus `brew install tesseract-lang` for Urdu. Without

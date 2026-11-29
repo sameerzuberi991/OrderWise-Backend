@@ -157,6 +157,13 @@ create table if not exists invoices (
 alter table invoices add column if not exists order_id bigint references orders(id) on delete set null;
 alter table invoices add column if not exists error text;
 
+-- Architecture map G8: where an order came from, and the decision that priced it.
+alter table orders add column if not exists source text not null default 'whatsapp';
+alter table orders add column if not exists trace_id uuid references decision_traces(id) on delete set null;
+do $$ begin
+  alter table orders add constraint orders_source_check check (source in ('whatsapp', 'web'));
+exception when duplicate_object then null; end $$;
+
 create table if not exists invoice_lines (
   id          bigint generated always as identity primary key,
   invoice_id  bigint not null references invoices(id) on delete cascade,

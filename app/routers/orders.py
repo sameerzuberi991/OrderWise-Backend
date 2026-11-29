@@ -1,6 +1,6 @@
 """Distributor order desk (ported from the Node prototype's routes/orders.js)."""
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
@@ -24,6 +24,7 @@ class OrderLineOut(BaseModel):
 class DeskOrderOut(BaseModel):
     id: int
     status: str
+    source: str
     created_at: str
     retailer: str
     area: str
@@ -46,16 +47,16 @@ class FulfilOut(BaseModel):
 
 
 def _desk_order(o: Order) -> DeskOrderOut:
-    return DeskOrderOut(id=o.id, status=o.status, created_at=o.created_at.isoformat(),
+    return DeskOrderOut(id=o.id, status=o.status, source=o.source, created_at=o.created_at.isoformat(),
                         retailer=o.retailer.name, area=o.retailer.area,
                         items=[OrderLineOut(name=i.product.name, quantity=i.quantity) for i in o.items],
                         total=order_total(o))
 
 
 @router.get("", response_model=list[DeskOrderOut])
-def list_orders(db: Session = Depends(get_db)):
-    """Latest 60 orders across all retailers."""
-    return [_desk_order(o) for o in load_orders(db, limit=60)]
+def list_orders(status: Optional[Literal["pending", "fulfilled"]] = None, db: Session = Depends(get_db)):
+    """Latest 60 orders across all retailers, optionally only pending or only fulfilled."""
+    return [_desk_order(o) for o in load_orders(db, status=status, limit=60)]
 
 
 @router.get("/products", response_model=list[StockOut])

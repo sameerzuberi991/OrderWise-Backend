@@ -145,7 +145,7 @@ def _orders(retailer: m.Retailer, spec, by_sku, rng: random.Random, now: datetim
         items = [m.OrderItem(product=p, quantity=max(1, usual_qty.get(p.sku, 3) + rng.choice([-2, -1, 0, 0, 1, 2])),
                              unit_price=p.unit_price) for p in basket]
         orders.append(m.Order(retailer_id=retailer.id, status="pending" if days_ago < 2 else "fulfilled",
-                              created_at=created, items=items))
+                              created_at=created, source="web" if rng.random() < 0.25 else "whatsapp", items=items))
         days_ago += cadence + rng.choice([-1, 0, 0, 1])
     return orders
 

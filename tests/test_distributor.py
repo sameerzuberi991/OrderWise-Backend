@@ -18,7 +18,7 @@ def test_order_desk_lists_orders_with_totals(client, db, distributor_auth):
     orders = client.get("/orders", headers=distributor_auth).json()
     assert len(orders) == min(60, db.scalar(select(func.count()).select_from(m.Order)))
     first = orders[0]
-    assert set(first) == {"id", "status", "created_at", "retailer", "area", "items", "total"}
+    assert set(first) == {"id", "status", "source", "created_at", "retailer", "area", "items", "total"}
     assert first["total"] > 0 and first["items"][0]["quantity"] > 0
 
 
@@ -82,3 +82,27 @@ def test_analytics(client, distributor_auth):
     assert len(days) == 14 and sum(d["orders"] for d in days) > 0
     top = client.get("/analytics/top-products", headers=h).json()
     assert 0 < len(top) <= 5 and top[0]["quantity"] >= top[-1]["quantity"]
+
+
+def test_order_desk_filters_by_status_and_shows_source(client, distributor_auth):
+    pending = client.get("/orders?status=pending", headers=distributor_auth).json()
+    done = client.get("/orders?status=fulfilled", headers=distributor_auth).json()
+    assert pending and all(o["status"] == "pending" for o in pending)
+    assert done and all(o["status"] == "fulfilled" for o in done)
+    assert {o["source"] for o in pending + done} <= {"whatsapp", "web"}
+    assert client.get("/orders?status=shipped", headers=distributor_auth).status_code == 422
+
+
+def test_payment_is_a_khata_credit_and_lowers_the_balance(client, db, distributor_auth, retailer_auth):
+    from app.seed import DISTRIBUTOR_PHONE  # noqa: F401
+    me = client.get("/retailers/me", headers=retailer_auth).json()
+    before = client.get("/me/khata", headers=retailer_auth).json()["balance"]
+    res = client.post(f"/retailers/{me['id']}/payments", headers=distributor_auth, json={"amount": 500, "note": "Cash"})
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["entry_type"] == "credit" and body["amount"] == 500 and body["balance"] == before - 500
+    khata = client.get("/me/khata", headers=retailer_auth).json()
+    assert khata["balance"] == before - 500 and khata["entries"][0]["note"] == "Cash"
+    assert client.post(f"/retailers/{me['id']}/payments", headers=distributor_auth, json={"amount": 0}).status_code == 422
+    assert client.post("/retailers/999999/payments", headers=distributor_auth, json={"amount": 5}).status_code == 404
+    assert client.post(f"/retailers/{me['id']}/payments", headers=retailer_auth, json={"amount": 5}).status_code == 403
