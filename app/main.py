@@ -27,6 +27,8 @@ app.include_router(inventory.router)
 app.include_router(analytics.router)
 if settings.env != "production":
     app.include_router(dev.router)
+if settings.env == "development" and settings.demo_login:
+    app.include_router(dev.demo_router)  # TEMPORARY: one-click demo login
 
 
 @app.get("/", tags=["health"])

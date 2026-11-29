@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     max_upload_mb: int = 10
 
+    # --- one-click demo login on the login page (development only; temporary) ---
+    demo_login: bool = True
+
     # --- seed data ---
     demo_phone: str = "923001111111"
     seed_pin: str = ""  # PIN given to every seeded login; required by `python -m app.seed`

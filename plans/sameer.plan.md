@@ -41,8 +41,8 @@ interfaces are stable.
 ## Phase 0 — Foundation (Aug – Sep 2026)
 
 - [x] Proposal finalization & defense (Aug)
-- [ ] Literature review: OCR / invoice matching, offline sync & conflict resolution (Sep)
-- [ ] Write the **apps, khata and reconciliation** sections of the SRS/SDS
+- [x] Literature review: OCR / invoice matching, offline sync & conflict resolution (Sep)
+- [x] Write the **apps, khata and reconciliation** sections of the SRS/SDS *(draft v1.0 in `submission docs/`)*
 - [x] Khata schema: a ledger of entries (debit on order delivery, credit on payment,
       adjustments), with the balance derived from entries rather than stored
 - [x] Invoice schema: `invoices`, `invoice_lines`, `reconciliation_results`

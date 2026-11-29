@@ -25,3 +25,35 @@ def try_decide(body: DecideRequest, db: Session = Depends(get_db)):
     if retailer is None:
         raise HTTPException(404, "No such retailer")
     return decide(body.intent, retailer_context(retailer))
+
+
+# ---------------------------------------------------------------- demo login (TEMPORARY)
+# One-click sign-in as the two seeded demo accounts, so the team can look at the
+# seed data without typing the PIN. Mounted only when ENV=development and
+# DEMO_LOGIN is on (app/main.py); never in production. Remove before release.
+from typing import Literal  # noqa: E402
+
+from sqlalchemy import select  # noqa: E402
+
+from app.config import get_settings  # noqa: E402
+from app.identity import normalise_phone  # noqa: E402
+from app.models import User  # noqa: E402
+from app.routers.auth import LoginResponse  # noqa: E402
+from app.security import create_access_token  # noqa: E402
+
+demo_router = APIRouter(prefix="/dev", tags=["dev"])
+
+
+class DemoLoginRequest(BaseModel):
+    role: Literal["retailer", "distributor"]
+
+
+@demo_router.post("/demo-login", response_model=LoginResponse)
+def demo_login(body: DemoLoginRequest, db: Session = Depends(get_db)):
+    """Sign in as the seeded demo retailer (DEMO_PHONE) or the seeded distributor."""
+    from app.seed import DISTRIBUTOR_PHONE
+    phone = DISTRIBUTOR_PHONE if body.role == "distributor" else normalise_phone(get_settings().demo_phone)
+    user = db.scalar(select(User).where(User.phone == phone, User.role == body.role, User.active.is_(True)))
+    if user is None:
+        raise HTTPException(404, "Demo account not found. Run `python -m app.seed` first.")
+    return LoginResponse(access_token=create_access_token(user.id, user.role), user=user)

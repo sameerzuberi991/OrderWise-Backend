@@ -57,3 +57,26 @@ def test_deactivated_user_is_locked_out(client, db, retailer_auth):
     db.commit()
     assert client.get("/auth/me", headers=retailer_auth).status_code == 401
     assert client.post("/auth/login", json={"phone": RETAILER_PHONE, "pin": TEST_PIN}).status_code == 401
+
+
+def test_demo_login_only_in_development(client, db):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.db import get_db
+    from app.routers.dev import demo_router
+    from tests.conftest import RETAILER_PHONE
+
+    # the main app (ENV=test) does not have it
+    assert client.post("/dev/demo-login", json={"role": "retailer"}).status_code == 404
+
+    app = FastAPI()
+    app.include_router(demo_router)
+    app.dependency_overrides[get_db] = lambda: db
+    demo = TestClient(app)
+    r = demo.post("/dev/demo-login", json={"role": "retailer"}).json()
+    assert r["user"]["phone"] == RETAILER_PHONE and r["user"]["role"] == "retailer"
+    d = demo.post("/dev/demo-login", json={"role": "distributor"}).json()
+    assert d["user"]["role"] == "distributor"
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {d['access_token']}"}).json()["role"] == "distributor"
+    assert demo.post("/dev/demo-login", json={"role": "admin"}).status_code == 422
