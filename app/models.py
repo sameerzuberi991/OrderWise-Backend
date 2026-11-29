@@ -8,7 +8,7 @@ from typing import Any, Optional
 from sqlalchemy import (JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric,
                         Text, Uuid, func)
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 
@@ -57,6 +57,9 @@ class Order(Base):
     status: Mapped[str] = mapped_column(Text, default="pending")  # pending | fulfilled
     created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
 
+    retailer: Mapped["Retailer"] = relationship()
+    items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan", order_by="OrderItem.id")
+
 
 class OrderItem(Base):
     __tablename__ = "order_items"
@@ -65,6 +68,8 @@ class OrderItem(Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     quantity: Mapped[int] = mapped_column(Integer)
     unit_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 2))  # price charged at order time
+
+    product: Mapped["Product"] = relationship()
 
 
 # ---------------------------------------------------------------- auth
@@ -138,7 +143,13 @@ class Invoice(Base):
     invoice_date: Mapped[Optional[date]] = mapped_column(Date)
     total: Mapped[Optional[Decimal]] = mapped_column(Money)
     raw_text: Mapped[Optional[str]] = mapped_column(Text)
+    order_id: Mapped[Optional[int]] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"))  # order it was matched to
+    error: Mapped[Optional[str]] = mapped_column(Text)  # why processing failed, shown to the retailer
     created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+    lines: Mapped[list["InvoiceLine"]] = relationship(cascade="all, delete-orphan", order_by="InvoiceLine.line_no")
+    results: Mapped[list["ReconciliationResult"]] = relationship(cascade="all, delete-orphan",
+                                                                 order_by="ReconciliationResult.id")
 
 
 class InvoiceLine(Base):

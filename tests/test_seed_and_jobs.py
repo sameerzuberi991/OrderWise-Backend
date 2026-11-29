@@ -9,7 +9,8 @@ from app.tasks import ping
 
 def test_every_product_has_a_floor_at_or_below_its_price(db):
     products = db.scalars(select(m.Product)).all()
-    assert len(products) == 10
+    from app.seed import PRODUCTS
+    assert len(products) == len(PRODUCTS)
     assert all(p.price_floor is not None and p.price_floor <= p.unit_price for p in products)
 
 
@@ -34,7 +35,8 @@ def test_khata_leaves_each_retailer_owing_something(db):
 def test_seed_can_be_rerun(db):
     from app.seed import seed
     seed(db, demo_phone="923001111111", pin="4321")
-    assert db.scalar(select(func.count()).select_from(m.Retailer)) == 5
+    from app.seed import RETAILERS
+    assert db.scalar(select(func.count()).select_from(m.Retailer)) == len(RETAILERS)
 
 
 def test_pin_hashing():
@@ -64,3 +66,19 @@ def test_blank_jwt_secret_falls_back_to_the_dev_secret_and_production_refuses_it
     finally:
         monkeypatch.undo()
         get_settings.cache_clear()
+
+
+def test_seed_gives_every_screen_something_to_show(db):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    orders = db.scalars(select(m.Order)).all()
+    recent = [o for o in orders if (o.created_at.replace(tzinfo=None) if o.created_at.tzinfo else o.created_at) > now - timedelta(days=7)]
+    assert sum(o.status == "pending" for o in orders) >= 5  # a busy order desk
+    assert len(recent) >= 10                                # "this week" figures are not empty
+    invoices = db.scalars(select(m.Invoice)).all()
+    assert len(invoices) == 6 and all(i.status == "reconciled" for i in invoices)
+    results = {r.result for r in db.scalars(select(m.ReconciliationResult)).all()}
+    assert {"matched", "qty_mismatch", "price_mismatch", "missing_in_order", "missing_in_invoice", "total_mismatch"} <= results
+    flagged = db.scalar(select(func.count()).select_from(m.ReconciliationResult).where(m.ReconciliationResult.result != "matched"))
+    assert db.scalar(select(func.count()).select_from(m.DecisionTrace)) == flagged
+    assert db.scalar(select(m.Product).where(m.Product.stock_level == 0)) is not None   # an out-of-stock item

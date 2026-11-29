@@ -43,39 +43,50 @@ interfaces are stable.
 - [x] Proposal finalization & defense (Aug)
 - [ ] Literature review: OCR / invoice matching, offline sync & conflict resolution (Sep)
 - [ ] Write the **apps, khata and reconciliation** sections of the SRS/SDS
-- [ ] Khata schema: a ledger of entries (debit on order delivery, credit on payment,
+- [x] Khata schema: a ledger of entries (debit on order delivery, credit on payment,
       adjustments), with the balance derived from entries rather than stored
-- [ ] Invoice schema: `invoices`, `invoice_lines`, `reconciliation_results`
-- [ ] *Suggested owner (unassigned in the proposal, confirm as a team):* **auth +
+- [x] Invoice schema: `invoices`, `invoice_lines`, `reconciliation_results`
+- [x] *Suggested owner (unassigned in the proposal, confirm as a team):* **auth +
       RBAC** at the API gateway, with `retailer` and `distributor` roles. Your apps
       are its first consumer. Decide the login method as a team; phone + OTP over
       WhatsApp fits the users.
 
 ## Phase 1 — Retailer APIs (Oct – Nov 2026)
 
-- [ ] Port orders and inventory endpoints from Express to FastAPI
-- [ ] Retailer endpoints:
+- [x] Port orders and inventory endpoints from Express to FastAPI
+- [x] Retailer endpoints:
   - order history and live status, plus **one-tap reorder** of a past order
   - khata balance and statement of dues
   - active offers and reorder suggestions, **proxied from Faizan's engine** with
     their explanations
-- [ ] RBAC: a retailer only ever sees their own data
-- [ ] Pytest integration tests for every endpoint
+- [x] RBAC: a retailer only ever sees their own data
+- [x] Pytest integration tests for every endpoint
 
 ## Phase 2 — Reconciliation v1, retailer side + FYP-I (Dec 2026)
 
-- [ ] Invoice upload → **Celery OCR job** (Tesseract `eng+urd`, with image cleanup
+- [x] Invoice upload → **Celery OCR job** (Tesseract `eng+urd`, with image cleanup
       first: deskew, threshold)
-- [ ] Line-item extraction from the OCR text (LLM structured output, or rules for
+- [x] Line-item extraction from the OCR text (LLM structured output, or rules for
       known layouts)
-- [ ] Manual-entry path that produces the same line-item structure
-- [ ] Matching against the retailer's orders and khata. pgvector handles fuzzy
+- [x] Manual-entry path that produces the same line-item structure
+- [x] Matching against the retailer's orders and khata. pgvector handles fuzzy
       product names, then diff quantities, prices and totals.
-- [ ] Explanation for every flagged discrepancy, **logged in Faizan's trace format**
+- [x] Explanation for every flagged discrepancy, **logged in Faizan's trace format**
 - [ ] FYP-I demo: a retailer reconciles an invoice
 
 **FYP-I deliverable:** reconciliation v1, with the OCR → diff → explanation pipeline
 working against the retailer's records.
+
+> **Status, 29 Nov:** Phase 1 and Phase 2 backend are built and tested (`app/routers/me.py`,
+> `orders.py`, `inventory.py`, `analytics.py`, `invoices.py`, `app/reconciliation/`). Differences
+> from the plan, to know before the defense:
+> - **Fuzzy product names** use text similarity over product names, Roman Urdu aliases and SKUs,
+>   not pgvector embeddings. Switch to pgvector once Unaiza's embedding model is chosen.
+> - **Line extraction** uses rules for common invoice layouts (no LLM key yet).
+> - **Urdu OCR** needs the Urdu language pack (`brew install tesseract-lang`); without it, English only.
+> - **Offers and reorder suggestions** come from stand-ins in `app/engine/insights.py`
+>   until Faizan's engine replaces them (same function signatures).
+> - Fulfilling an order now takes the goods out of stock and adds the khata debit.
 
 ## Phase 3 — Distributor APIs + reconciliation v2 (Jan – Feb 2027)
 
@@ -86,7 +97,7 @@ working against the retailer's records.
 - [ ] Receivables: khata per retailer (who owes what)
 - [ ] Reconciliation v2: a cross-retailer reconciliation view and status per retailer
 - [ ] Demand and order-volume overview, plus top products (reuse the analytics logic)
-- [ ] Remove the by-area and Brand-only analytics (out of scope)
+- [x] Remove the by-area and Brand-only analytics (out of scope) *(done 29 Nov with the Node routes)*
 
 ## Phase 4 — Offline sync API (Mar – Apr 2027)
 

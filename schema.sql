@@ -152,6 +152,11 @@ create table if not exists invoices (
   created_at     timestamptz not null default now()
 );
 
+-- Added for reconciliation v1: the order an invoice was matched to, and why
+-- reading a photo failed (shown to the retailer).
+alter table invoices add column if not exists order_id bigint references orders(id) on delete set null;
+alter table invoices add column if not exists error text;
+
 create table if not exists invoice_lines (
   id          bigint generated always as identity primary key,
   invoice_id  bigint not null references invoices(id) on delete cascade,

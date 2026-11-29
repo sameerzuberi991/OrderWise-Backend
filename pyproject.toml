@@ -16,6 +16,10 @@ dependencies = [
   "pyjwt>=2.9",
   "celery>=5.4",
   "redis>=5.0",
+  "python-multipart>=0.0.9",
+  "pillow>=10.4",
+  "numpy>=1.26",
+  "pytesseract>=0.3.10",
 ]
 
 [project.optional-dependencies]

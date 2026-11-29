@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     whatsapp_verify_token: str = "orderwise-verify"
     whatsapp_app_secret: str = ""  # for X-Hub-Signature-256
 
+    # --- invoice photos (reconciliation) ---
+    upload_dir: str = "uploads"
+    max_upload_mb: int = 10
+
     # --- seed data ---
     demo_phone: str = "923001111111"
     seed_pin: str = ""  # PIN given to every seeded login; required by `python -m app.seed`

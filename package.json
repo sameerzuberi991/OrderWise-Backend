@@ -7,7 +7,6 @@
   "scripts": {
     "dev": "node --watch index.js",
     "start": "node index.js",
-    "seed": "node seed.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

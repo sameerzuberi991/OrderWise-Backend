@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
-from app.routers import auth, dev, retailers
+from app.routers import analytics, auth, dev, inventory, invoices, me, orders, retailers
 
 settings = get_settings()
 
@@ -20,6 +20,11 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(retailers.router)
+app.include_router(me.router)
+app.include_router(invoices.router)
+app.include_router(orders.router)
+app.include_router(inventory.router)
+app.include_router(analytics.router)
 if settings.env != "production":
     app.include_router(dev.router)
 

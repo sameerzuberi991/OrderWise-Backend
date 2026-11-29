@@ -6,7 +6,7 @@ web dashboards live in [`OrderWise-Frontend`](https://github.com/sameerzuberi991
 > **Status:** moving from the Node + Express prototype to **FastAPI (Python)**.
 > The FastAPI app lives in `app/` and holds the shared foundation (settings,
 > database, login and roles, the shared formats). The prototype in the repo root
-> still serves the WhatsApp bot, orders, inventory and analytics until each is ported.
+> now only serves the WhatsApp order bot, until it is ported to FastAPI.
 
 ## Team plans
 
@@ -49,7 +49,7 @@ Create your settings file, then open `.env` and fill in `DATABASE_URL`,
 cp .env.example .env
 ```
 
-Load the demo data. This wipes and re-seeds every table (it replaces `npm run seed`):
+Load the demo data. This wipes and re-seeds every table :
 
 ```bash
 python -m app.seed
@@ -85,9 +85,19 @@ and safe to re-run, and it also switches on pgvector.
 | `app/celery_app.py`, `app/tasks.py` | Background jobs. `CELERY_EAGER=true` runs them inline without Redis. |
 | `docs/shared-decisions.md` | The team decisions these files encode, each still to be confirmed. |
 
-Endpoints so far: `POST /auth/login` (phone + PIN), `GET /auth/me`,
-`GET /retailers/me` (retailer), `GET /retailers` (distributor), `POST /dev/decide`
-(distributor, not in production), `GET /health`.
+Endpoints (full list and shapes at `/docs`):
+
+| Who | Endpoints |
+|---|---|
+| Anyone | `POST /auth/login` (phone + PIN), `GET /auth/me`, `GET /health` |
+| Retailer | `GET /me/orders`, `POST /me/orders` (new order), `POST /me/orders/{id}/reorder` (one tap), `GET /me/khata` (balance + statement), `GET /me/offers`, `GET /me/reorder-suggestions`, `GET /retailers/me` |
+| Retailer: invoices | `POST /me/invoices` (photo, read by OCR in the background), `POST /me/invoices/manual`, `GET /me/invoices`, `GET /me/invoices/{id}`, `POST /me/invoices/{id}/reconcile` (match another order), `POST /me/invoices/{id}/retry` |
+| Distributor | `GET /orders`, `GET /orders/products`, `POST /orders/{id}/fulfill` (takes stock, charges the khata), `/inventory` (list, add, edit, restock, remove, remove expired), `GET /analytics/summary`, `/analytics/orders-per-day`, `/analytics/top-products`, `GET /retailers`, `POST /dev/decide` (not in production) |
+
+**Invoice reading (OCR)** needs Tesseract on the machine running the API:
+`brew install tesseract`, plus `brew install tesseract-lang` for Urdu. Without
+Tesseract, photo uploads fail with a clear message and manual entry still works.
+Photos are stored under `UPLOAD_DIR` (default `uploads/`, not committed).
 
 **Demo logins** are created by the seed: the distributor is `923000000000`, the
 demo retailer is your `DEMO_PHONE`, and the PIN for all of them is the `SEED_PIN`
@@ -96,29 +106,21 @@ you set in `.env`.
 **Redis and Celery:** `docker compose up -d redis`, set `CELERY_EAGER=false`, then
 `celery -A app.celery_app worker --loglevel=info`.
 
-## Setup (Node prototype)
+## Node prototype: the WhatsApp order bot only
+
+Everything else has moved to FastAPI. What remains here (`index.js`, `app.js`,
+`db.js`, `routes/webhook.js`, `services/`, `test/`) is the WhatsApp bot, kept
+until it is ported to FastAPI; then this whole section and those files go.
+Demo data comes from `python -m app.seed`.
 
 ```bash
 npm install
-cp .env.example .env      # Supabase + WhatsApp credentials, PORT, DEMO_PHONE
-npm run seed              # wipes and re-seeds demo data (idempotent)
-npm run dev               # http://localhost:3001
+npm run dev               # http://localhost:3001 (needs SUPABASE_URL and SUPABASE_SERVICE_KEY in .env)
 ```
-
-Apply `schema.sql` once in the Supabase SQL editor (or `psql`) before seeding.
-The server uses the service key — no RLS and no auth yet.
-
-## API
 
 | Route | What |
 |---|---|
-| `GET/POST /webhook` | WhatsApp webhook — Meta verify handshake + inbound messages (Meta and WaSender payloads) |
-| `/orders` | Orders for the distributor dashboard, fulfil action, stock sidebar |
-| `/inventory` | Products: list, add, restock, edit price/stock/due date, soft-delete, remove expired |
-| `/analytics` | Summary, orders per day, top products, sales by area |
-
-The web app talks to this server only through its base URL (`VITE_API_URL`),
-so allow its origin via CORS when deploying.
+| `GET/POST /webhook` | WhatsApp webhook: Meta verify handshake and inbound messages (Meta and WaSender payloads). The web app's WhatsApp simulator posts here. |
 
 ## The order bot
 

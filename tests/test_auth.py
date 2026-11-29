@@ -44,7 +44,8 @@ def test_retailer_sees_only_their_own_profile(client, retailer_auth):
 def test_distributor_sees_all_retailers_but_has_no_retailer_profile(client, distributor_auth):
     everyone = client.get("/retailers", headers=distributor_auth)
     assert everyone.status_code == 200
-    assert len(everyone.json()) == 5
+    from app.seed import RETAILERS
+    assert len(everyone.json()) == len(RETAILERS)
     assert client.get("/retailers/me", headers=distributor_auth).status_code == 403
 
 
