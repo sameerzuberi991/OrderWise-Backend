@@ -102,13 +102,20 @@ RETAILERS = [
      ["LP-YL-190", "CG-TP-100", "HS-SHP-185", "OL-MLK-1L", "SH-NIH-60"]),
 ]
 
+# sku -> pieces per carton/peti (decision G3); products not listed are not sold by the carton
+PACK_SIZES = {"NF-BIR-39": 144, "NF-TIK-39": 144, "NF-QOR-39": 144, "NF-CHA-50": 120, "SH-NIH-60": 120,
+              "NF-KET-800": 12, "NF-PIC-1000": 12, "GT-TEA-190": 48, "TP-FAM-190": 48, "LP-YL-190": 48,
+              "NS-MPK-1L": 12, "OL-MLK-1L": 12, "DL-OIL-1L": 12, "SF-OIL-5L": 4, "GT-BIS-FP": 24,
+              "PF-SPR-6": 24, "LY-CLS-FP": 24, "SE-DTG-1KG": 12, "GT-SOP-130": 72, "LB-SOP-115": 72,
+              "CG-TP-100": 72, "HS-SHP-185": 24}
+
 HISTORY_DAYS = 90
 FLOOR_RATIO = Decimal("0.85")  # price floor = 85% of list price
 UNPAID_DELIVERIES = 2           # the latest deliveries per retailer are still owed
 
 
 def wipe(db: Session) -> None:
-    for model in (m.ReconciliationResult, m.InvoiceLine, m.Invoice, m.KhataEntry, m.DecisionTrace,
+    for model in (m.Reminder, m.ReconciliationResult, m.InvoiceLine, m.Invoice, m.KhataEntry, m.DecisionTrace,
                   m.Offer, m.ProductAlias, m.OrderItem, m.Order, m.User, m.Product, m.Retailer):
         db.execute(delete(model))
     db.flush()
@@ -122,7 +129,7 @@ def _products(db: Session, now: datetime) -> dict[str, m.Product]:
             name=name, sku=sku, category=category, unit_price=price,
             price_floor=(price * FLOOR_RATIO).quantize(Decimal("1")), stock_level=stock,
             expiry_date=(now + timedelta(days=expiry_days)).date() if expiry_days is not None else None,
-            expiry_flag=expiry_days is not None and expiry_days <= 30, active=True))
+            expiry_flag=expiry_days is not None and expiry_days <= 30, active=True, pack_size=PACK_SIZES.get(sku)))
     db.add_all(products)
     db.flush()
     by_sku = {p.sku: p for p in products}
@@ -246,7 +253,9 @@ def seed(db: Session, *, demo_phone: str, pin: str, now: datetime | None = None)
 
     by_sku = _products(db, now)
 
-    retailers = [m.Retailer(name=s[0], phone=s[1] or demo_phone, area=s[2], segment=s[3]) for s in RETAILERS]
+    # every demo shop has opted in to WhatsApp messages (decision G9)
+    retailers = [m.Retailer(name=s[0], phone=s[1] or demo_phone, area=s[2], segment=s[3],
+                            whatsapp_opt_in_at=now - timedelta(days=HISTORY_DAYS)) for s in RETAILERS]
     db.add_all(retailers)
     db.flush()
     db.add(m.User(phone=DISTRIBUTOR_PHONE, name="OrderWise Distributor", role="distributor", pin_hash=pin_hash))

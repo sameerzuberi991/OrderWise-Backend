@@ -25,6 +25,8 @@ class IntentType(str, Enum):
     negotiate = "negotiate"
     khata_query = "khata_query"
     greeting = "greeting"
+    confirm = "confirm"   # "haan", "theek hai": accept the pending decision (decision G2)
+    cancel = "cancel"     # "nahi": drop it
     other = "other"
 
 
@@ -74,11 +76,14 @@ class DecisionAction(str, Enum):
 
 
 class DecisionItem(BaseModel):
+    """One priced line. Quantities are always pieces: the NLU converts cartons,
+    petis and dozens with products.pack_size before the engine (decision G3)."""
     product_id: int
     name: str
     qty: Quantity
-    unit_price: Money
-    line_total: Money
+    unit_price: Money       # list price per piece, before offers (decision G7)
+    net_unit_price: Money   # price per piece after offers, never below the floor; order_items stores this
+    line_total: Money       # qty x net_unit_price
 
 
 class AppliedOffer(BaseModel):

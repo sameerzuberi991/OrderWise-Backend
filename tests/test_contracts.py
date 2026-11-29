@@ -29,24 +29,36 @@ def test_intent_parses_from_json():
     assert intent.items[0].qty == Decimal(2)
 
 
-def test_fake_decide_returns_a_decision_in_the_agreed_shape():
-    small = decide(Intent(type="order", raw_text="2 ketchup", items=[IntentItem(product_id=5, qty=2)]), RETAILER)
-    assert isinstance(small, Decision)
-    assert small.action is DecisionAction.assist_order
-    assert small.price == Decimal("300.00")
+def _ketchup(db):
+    from sqlalchemy import select
 
-    big = decide(Intent(type="order", raw_text="10 ketchup", items=[IntentItem(product_id=5, qty=10)]), RETAILER)
-    assert big.action is DecisionAction.suggest_discount
-    assert big.price == Decimal("1425.00")
-    assert big.applied_offers[0].discount_amount == Decimal("75.00")
-    assert big.trace_id and big.explanation
+    from app.models import Product
+    return db.scalar(select(Product).where(Product.sku == "NF-KET-800"))
 
 
-def test_money_is_a_plain_number_in_json():
-    decision = decide(Intent(type="order", raw_text="x", items=[IntentItem(product_id=5, qty=2)]), RETAILER)
+def test_fake_decide_prices_from_the_database_in_the_agreed_shape(db):
+    ketchup = _ketchup(db)
+    d = decide(Intent(type="order", raw_text="2 ketchup", items=[IntentItem(product_id=ketchup.id, qty=2)]), RETAILER, db)
+    assert isinstance(d, Decision) and d.action is DecisionAction.assist_order
+    line = d.items[0]
+    assert line.name == ketchup.name and line.unit_price == line.net_unit_price == ketchup.unit_price
+    assert line.line_total == ketchup.unit_price * 2 == d.price
+    assert d.trace_id and d.explanation
+    unknown = decide(Intent(type="order", raw_text="x", items=[IntentItem(product_id=999999, qty=1)]), RETAILER, db)
+    assert unknown.items == [] and unknown.price == 0
+
+
+def test_confirm_and_cancel_are_intents():
+    assert Intent(type="confirm", raw_text="haan").type is IntentType.confirm
+    assert Intent(type="cancel", raw_text="nahi").type is IntentType.cancel
+
+
+def test_money_is_a_plain_number_in_json(db):
+    ketchup = _ketchup(db)
+    decision = decide(Intent(type="order", raw_text="x", items=[IntentItem(product_id=ketchup.id, qty=2)]), RETAILER, db)
     data = json.loads(decision.model_dump_json())
-    assert data["price"] == 300.0
-    assert data["items"][0]["qty"] == 2.0
+    assert data["price"] == float(ketchup.unit_price * 2)
+    assert data["items"][0]["qty"] == 2.0 and "net_unit_price" in data["items"][0]
 
 
 def test_send_message_takes_text_or_template_never_both():

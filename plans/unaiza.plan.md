@@ -8,6 +8,30 @@ and the multi-turn dialogue (including negotiation dialogue).
 
 ---
 
+## Decided on 29 Nov 2026 (applies to you)
+
+All proposals were accepted; the full record is in `docs/shared-decisions.md`.
+Already in the code: the `confirm` / `cancel` intent types, `products.pack_size`,
+`retailers.whatsapp_opt_in_at`, and `decide(intent, retailer, db)`.
+
+- **Confirmations (G2):** “haan / theek hai” → `confirm`, “nahi” → `cancel`. Keep an
+  `awaiting_confirm` stage in the Redis session; place the order only after `confirm`.
+- **Units (G3):** convert dozen, peti, carton and “adha” to **pieces** with
+  `products.pack_size` before calling the engine. If `pack_size` is NULL, ask back.
+- **Opt-in and the 24-hour window (G9):** only message shops with `whatsapp_opt_in_at`
+  set; keep `last_inbound_at` in the session to choose free text or a template.
+- **Product matching (G10):** pick the embedding model first; then Sameer adds
+  `product_aliases.embedding vector(N)`. Accept matches at ≥ 0.82, otherwise ask back.
+- **Intent model:** Claude with structured output, Groq fallback, numbered menu if both fail.
+- **Meta:** submit `reorder_reminder` and `offer` templates (English and Urdu) now; Meta
+  Cloud API only (no WaSender in FastAPI); a cloudflared tunnel for the webhook in development.
+- **Redis:** `docker compose up -d redis` locally, a free managed Redis for the demo.
+- **NLU test set:** about 150 labelled messages; agree the accuracy target with the supervisor.
+- **Demo part 1 (7 Dec):** a retailer orders on WhatsApp in mixed Urdu/English; rehearse
+  on the web simulator as the backup.
+
+---
+
 ## Project phases (whole team)
 
 | # | Phase | When | Goal |
@@ -120,7 +144,7 @@ into structured orders through the WhatsApp Business API.
 - Conversation/session state in Redis
 
 **You depend on:**
-- **Faizan:** `decide(intent, retailer_context) -> Decision`, with its explanation text
+- **Faizan:** `decide(intent, retailer_context, db) -> Decision`, with its explanation text
 - **Sameer:** retailer identity and auth (phone → retailer), and khata data for
   khata queries
 

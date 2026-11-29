@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Optional
 
-from sqlalchemy import (JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric,
+from sqlalchemy import (JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, UniqueConstraint,
                         Text, Uuid, func)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -26,6 +26,7 @@ class Retailer(Base):
     phone: Mapped[str] = mapped_column(Text, unique=True)  # digits with country code: 923001234567
     area: Mapped[str] = mapped_column(Text)
     segment: Mapped[Optional[str]] = mapped_column(Text)  # e.g. gold / regular; used by offers
+    whatsapp_opt_in_at: Mapped[Optional[datetime]] = mapped_column(Timestamp)  # no proactive message before this (G9)
 
 
 class Product(Base):
@@ -40,6 +41,7 @@ class Product(Base):
     expiry_flag: Mapped[bool] = mapped_column(Boolean, default=False)
     expiry_date: Mapped[Optional[date]] = mapped_column(Date)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    pack_size: Mapped[Optional[int]] = mapped_column(Integer)  # pieces per carton/peti; NULL = not sold by the carton (G3)
 
 
 class ProductAlias(Base):
@@ -119,6 +121,22 @@ class DecisionTrace(Base):
     model: Mapped[Optional[str]] = mapped_column(Text)
     prompt_version: Mapped[Optional[str]] = mapped_column(Text)
     latency_ms: Mapped[Optional[int]] = mapped_column(Integer)
+
+
+class Reminder(Base):
+    """One reorder reminder per retailer, product and predicted due date (decision G4)."""
+    __tablename__ = "reminders"
+    __table_args__ = (UniqueConstraint("retailer_id", "product_id", "due_on"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    retailer_id: Mapped[int] = mapped_column(ForeignKey("retailers.id", ondelete="CASCADE"))
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
+    due_on: Mapped[date] = mapped_column(Date)     # predicted stock-out date
+    remind_on: Mapped[date] = mapped_column(Date)  # day the message goes
+    status: Mapped[str] = mapped_column(Text, default="scheduled")  # scheduled | sent | failed | ordered
+    message_id: Mapped[Optional[str]] = mapped_column(Text)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(Timestamp)
+    trace_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("decision_traces.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
 
 
 # ---------------------------------------------------------------- khata + reconciliation (Sameer)

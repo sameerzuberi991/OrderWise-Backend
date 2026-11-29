@@ -8,6 +8,30 @@ evaluation. This is the project's core academic contribution.
 
 ---
 
+## Decided on 29 Nov 2026 (applies to you)
+
+All proposals were accepted; the full record is in `docs/shared-decisions.md`.
+Already in the code: `decide(intent, retailer, db)` (G1) with a stand-in body that
+prices from the database, `DecisionItem.net_unit_price` (G7), the `reminders`
+table (G4), the khata balance in `RetailerContext` (G6), and `orders.trace_id`.
+
+- **Signature (G1):** `decide(intent, retailer, db)`; read everything once, then run
+  pure functions with no database or network.
+- **Prices (G7):** `unit_price` = list price; `net_unit_price` = after offers, never below
+  the floor; `line_total` = qty × net. Quantities are always pieces (G3).
+- **Offers:** per-line only for FYP-I (G5). When several apply: the single non-stackable
+  offer that saves the most (tie: lowest id), then stackable offers on top.
+- **Reminders (G4):** median gap between orders (≥ 3 orders), usual quantity = median,
+  remind 2 days before the predicted date at 09:00 PKT; one `reminders` row per
+  retailer + product + due date, so nobody is messaged twice. Only opted-in shops (G9).
+- **Explanations:** a small, fast Claude model, 3-second timeout, then the template;
+  record the model and prompt version in every trace.
+- **Web reorder:** once the engine exists, one-tap reorder goes through `decide()` and is
+  confirmed with the Decision’s `trace_id` (Sameer wires the screen).
+- **Demo part 2 (7 Dec):** a reorder reminder and a discount, each with its explanation.
+
+---
+
 ## Project phases (whole team)
 
 | # | Phase | When | Goal |
@@ -123,7 +147,7 @@ rule-based pricing + explanations). Price negotiation is deferred to FYP-II.
 ## Interfaces
 
 **You provide:**
-- `decide(intent, retailer_context) -> Decision`, where `Decision` is
+- `decide(intent, retailer_context, db) -> Decision`, where `Decision` is
   `{ action, items, price, applied_offers, explanation, trace_id }`
   - `action` is one of `assist_order | suggest_discount | send_reminder | negotiate`
 - The reminder schedule (Celery), which calls Unaiza's `send_message`

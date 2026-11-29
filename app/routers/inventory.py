@@ -34,6 +34,7 @@ class ProductOut(BaseModel):
     expiry_flag: bool
     expiry_date: Optional[date]
     active: bool
+    pack_size: Optional[int]  # pieces per carton/peti
 
 
 class RemovedOut(BaseModel):
@@ -72,6 +73,16 @@ def _date(value: Any) -> Optional[date]:
         raise HTTPException(400, "Due date must be a date (YYYY-MM-DD).")
 
 
+def _pack(value: Any) -> Optional[int]:
+    """Pieces per carton/peti; '' or null clears it."""
+    if value in (None, ""):
+        return None
+    n = _int(value, "Pack size must be a whole number.")
+    if n <= 0:
+        raise HTTPException(400, "Pack size must be at least 1.")
+    return n
+
+
 def _get(db: Session, product_id: int) -> Product:
     product = db.get(Product, product_id)
     if product is None:
@@ -103,7 +114,7 @@ def add_product(body: dict[str, Any] = Body(...), db: Session = Depends(get_db))
     due = _date(body.get("expiry_date"))
 
     product = Product(name=name, sku=sku, unit_price=price, stock_level=stock, expiry_date=due,
-                      expiry_flag=expiry_flag(due), active=True)
+                      expiry_flag=expiry_flag(due), active=True, pack_size=_pack(body.get("pack_size")))
     db.add(product)
     try:
         db.commit()
@@ -156,6 +167,8 @@ def edit_product(product_id: int, body: dict[str, Any] = Body(...), db: Session 
     if "expiry_date" in body:
         product.expiry_date = _date(body["expiry_date"])  # '' clears the date
         product.expiry_flag, changed = expiry_flag(product.expiry_date), True
+    if "pack_size" in body:
+        product.pack_size, changed = _pack(body["pack_size"]), True
     if not changed:
         raise HTTPException(400, "No fields to update.")
     db.commit()

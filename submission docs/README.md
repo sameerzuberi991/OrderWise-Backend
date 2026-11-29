@@ -7,10 +7,14 @@ templates require before submission.
 | File | What |
 |---|---|
 | `FYP-I_SRS_OrderWise_v1.0.docx` | Software Requirements Specification: 38 functional and 19 non-functional requirements, 13 use cases, acceptance criteria, traceability matrix |
-| `FYP-I_SDS_OrderWise_v1.0.docx` | Software Design Specification: architecture, deployment, ER diagram and full data dictionary (from the real schema), class, DFD, sequence, state and activity diagrams, API reference, security design |
+| `FYP-I_SDS_OrderWise_v1.0.docx` | Software Design Specification: architecture, deployment, ER diagram and full data dictionary for all 13 tables (from the real schema), class, DFD, sequence, state and activity diagrams, API reference, security design |
 | `FYP-I_Final_Report_OrderWise_v1.0.docx` | FYP-I report, including the literature review (Chapter 2) |
 
 ## Status: draft 1.0, 29 Nov 2026
+
+Rebuilt after the team accepted every proposed decision on 29 Nov (see
+`docs/shared-decisions.md`): the SDS now has 13 tables in its data dictionary
+(incl. `reminders`), the agreed engine and NLU design, and the new endpoints.
 
 - **Complete:** everything about the shared platform, the retailer and distributor
   web apps, the khata and invoice reconciliation (Sameer), written from the

@@ -76,14 +76,15 @@ and safe to re-run, and it also switches on pgvector.
 | Where | What |
 |---|---|
 | `app/contracts.py` | The shared formats: `Intent`, `Decision`, `DecisionTrace`, `Template`. Mirrored in the frontend's `src/types.ts`. |
-| `app/engine/` | `decide(intent, retailer)`. **Fake for now** (Faizan replaces it). |
+| `app/engine/` | `decide(intent, retailer, db)`. **Stand-in for now**: list prices from the database, no offers (Faizan replaces it). |
 | `app/whatsapp/` | `send_message(phone, text or template)`. **Fake for now** (Unaiza replaces it). |
 | `app/identity.py` | Phone number to retailer, one rule for WhatsApp and the web app. |
 | `app/deps.py` | Login and role checks: `get_current_user`, `require_role`, `current_retailer_id`. |
 | `app/traces.py` | `record_trace` / `get_trace` for the `decision_traces` table. |
 | `app/models.py` | ORM models for every table in `schema.sql`. |
 | `app/celery_app.py`, `app/tasks.py` | Background jobs. `CELERY_EAGER=true` runs them inline without Redis. |
-| `docs/shared-decisions.md` | The team decisions these files encode, each still to be confirmed. |
+| `docs/shared-decisions.md` | Every decision the team agreed (all confirmed 29 Nov 2026), with its status and owner. |
+| `docs/architecture-map.md` | How the modules fit together: hand-offs, data model, flows, endpoints, jobs. |
 
 Endpoints (full list and shapes at `/docs`):
 

@@ -87,6 +87,13 @@ working against the retailer's records.
 > - **Offers and reorder suggestions** come from stand-ins in `app/engine/insights.py`
 >   until Faizan's engine replaces them (same function signatures).
 > - Fulfilling an order now takes the goods out of stock and adds the khata debit.
+>
+> **Decided on 29 Nov (all proposals accepted; `docs/shared-decisions.md`).** Done for you:
+> khata balance in `retailer_context` (G6), `orders.source` and `trace_id` (G8), payments
+> endpoint, `?status` and `?since` filters, `products.pack_size` (G3), `whatsapp_opt_in_at`
+> (G9), the `reminders` table (G4), and the format changes G1, G2, G7 on both sides.
+> Still yours later: add `product_aliases.embedding` once Unaiza picks the model (G10), and
+> route one-tap reorder through `decide()` once Faizan's engine exists.
 
 ## Phase 3 — Distributor APIs + reconciliation v2 (Jan – Feb 2027)
 

@@ -82,3 +82,24 @@ def test_seed_gives_every_screen_something_to_show(db):
     flagged = db.scalar(select(func.count()).select_from(m.ReconciliationResult).where(m.ReconciliationResult.result != "matched"))
     assert db.scalar(select(func.count()).select_from(m.DecisionTrace)) == flagged
     assert db.scalar(select(m.Product).where(m.Product.stock_level == 0)) is not None   # an out-of-stock item
+
+
+def test_decision_columns_are_seeded(db):
+    assert all(r.whatsapp_opt_in_at is not None for r in db.scalars(select(m.Retailer)))
+    ketchup = db.scalar(select(m.Product).where(m.Product.sku == "NF-KET-800"))
+    assert ketchup.pack_size == 12
+    assert db.scalar(select(m.Product).where(m.Product.sku == "GT-SYR-800")).pack_size is None
+
+
+def test_reminders_are_unique_per_retailer_product_and_due_date(db):
+    import pytest
+    from datetime import date
+    from sqlalchemy.exc import IntegrityError
+    r = db.scalar(select(m.Retailer))
+    p = db.scalar(select(m.Product))
+    db.add(m.Reminder(retailer_id=r.id, product_id=p.id, due_on=date(2026, 12, 9), remind_on=date(2026, 12, 7)))
+    db.commit()
+    db.add(m.Reminder(retailer_id=r.id, product_id=p.id, due_on=date(2026, 12, 9), remind_on=date(2026, 12, 7)))
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()

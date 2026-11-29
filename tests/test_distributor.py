@@ -106,3 +106,14 @@ def test_payment_is_a_khata_credit_and_lowers_the_balance(client, db, distributo
     assert client.post(f"/retailers/{me['id']}/payments", headers=distributor_auth, json={"amount": 0}).status_code == 422
     assert client.post("/retailers/999999/payments", headers=distributor_auth, json={"amount": 5}).status_code == 404
     assert client.post(f"/retailers/{me['id']}/payments", headers=retailer_auth, json={"amount": 5}).status_code == 403
+
+
+def test_pack_size_can_be_set_and_cleared(client, db, distributor_auth):
+    from sqlalchemy import select
+
+    from app import models as m
+    p = db.scalar(select(m.Product).where(m.Product.sku == "NF-KET-800"))
+    h = distributor_auth
+    assert client.patch(f"/inventory/{p.id}", headers=h, json={"pack_size": 24}).json()["pack_size"] == 24
+    assert client.patch(f"/inventory/{p.id}", headers=h, json={"pack_size": ""}).json()["pack_size"] is None
+    assert client.patch(f"/inventory/{p.id}", headers=h, json={"pack_size": 0}).status_code == 400

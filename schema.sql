@@ -196,6 +196,30 @@ create index if not exists idx_traces_retailer on decision_traces (retailer_id);
 create index if not exists idx_invoices_retailer on invoices (retailer_id, created_at desc);
 create index if not exists idx_product_aliases_product on product_aliases (product_id);
 
+-- ---- decisions of 29 Nov 2026 (architecture map G3, G4, G9) -------------
+-- G3: pieces per carton/peti; NULL = not sold by the carton. Units become pieces before the engine.
+alter table products add column if not exists pack_size integer;
+do $$ begin
+  alter table products add constraint products_pack_size_positive check (pack_size is null or pack_size > 0);
+exception when duplicate_object then null; end $$;
+-- G9: no proactive WhatsApp message before the retailer opted in.
+alter table retailers add column if not exists whatsapp_opt_in_at timestamptz;
+-- G4: one reminder per retailer, product and predicted due date, so nobody is messaged twice.
+create table if not exists reminders (
+  id          bigint generated always as identity primary key,
+  retailer_id bigint not null references retailers(id) on delete cascade,
+  product_id  bigint not null references products(id) on delete cascade,
+  due_on      date not null,
+  remind_on   date not null,
+  status      text not null default 'scheduled' check (status in ('scheduled', 'sent', 'failed', 'ordered')),
+  message_id  text,
+  sent_at     timestamptz,
+  trace_id    uuid references decision_traces(id) on delete set null,
+  created_at  timestamptz not null default now(),
+  unique (retailer_id, product_id, due_on)
+);
+create index if not exists idx_reminders_remind_on on reminders (remind_on, status);
+
 -- ---- lock the tables to the server -------------------------------------
 -- Supabase exposes the public schema through its web API. Row level security
 -- with no policies means only the server (service key, or the direct Postgres
@@ -212,5 +236,6 @@ alter table khata_entries          enable row level security;
 alter table invoices               enable row level security;
 alter table invoice_lines          enable row level security;
 alter table reconciliation_results enable row level security;
+alter table reminders              enable row level security;
 -- Make the view obey the caller's permissions, not its owner's.
 alter view khata_balances set (security_invoker = true);

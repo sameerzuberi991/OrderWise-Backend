@@ -24,7 +24,7 @@ def try_decide(body: DecideRequest, db: Session = Depends(get_db)):
     retailer = db.get(Retailer, body.retailer_id)
     if retailer is None:
         raise HTTPException(404, "No such retailer")
-    return decide(body.intent, retailer_context(retailer, db))
+    return decide(body.intent, retailer_context(retailer, db), db)
 
 
 # ---------------------------------------------------------------- demo login (TEMPORARY)
