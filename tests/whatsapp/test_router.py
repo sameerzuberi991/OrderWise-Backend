@@ -196,3 +196,31 @@ def test_end_to_end_a_carton_of_unknown_size_is_asked_about_and_the_answer_settl
     assert (state.stage, state.pending_intent, state.pending_ask) == (Stage.awaiting_confirm, None, None)
     assert len(sender.outbox) == 2   # settled: the quote follows the question
     assert "Rose Syrup 800ml: 24 piece" in sender.outbox[-1]["text"]
+
+
+# ---------------------------------------------------------------- POST /dev/simulate (the demo backup)
+def test_simulate_shows_the_replies_and_what_was_understood(client, distributor_auth, catalogue):
+    res = client.post("/dev/simulate", json={"phone": p.RETAILER, "text": "2 carton surf chahiye"},
+                      headers=distributor_auth)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["replies"][0].startswith("Aap ka order:\n1. Surf Excel 1kg: 24 piece × Rs 780")
+    assert body["debug"]["language"] == "roman_ur" and body["debug"]["stage"] == "awaiting_confirm"
+    assert body["debug"]["decision"]["price"] == 18720
+    assert body["debug"]["matches"]["surf"][0]["name"] == "Surf Excel 1kg"
+    assert sender.outbox == []   # nothing went to WhatsApp
+
+    before = catalogue.scalar(select(func.max(Order.id)))
+    res = client.post("/dev/simulate", json={"phone": p.RETAILER, "text": "haan"}, headers=distributor_auth)
+    [order] = new_orders(catalogue, before)
+    assert res.json()["replies"] == [f"✅ Order #{order.id} confirm ho gaya. Total: *Rs 18,720*."]
+
+
+def test_simulate_is_for_the_distributor_only(client, retailer_auth):
+    res = client.post("/dev/simulate", json={"phone": p.RETAILER, "text": "salam"}, headers=retailer_auth)
+    assert res.status_code == 403
+
+
+def test_simulate_needs_a_phone_and_a_message(client, distributor_auth):
+    res = client.post("/dev/simulate", json={"phone": p.RETAILER, "text": ""}, headers=distributor_auth)
+    assert res.status_code == 422

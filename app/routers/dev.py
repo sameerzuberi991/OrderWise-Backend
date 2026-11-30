@@ -1,6 +1,6 @@
 """Development-only helpers. Not mounted when ENV=production."""
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.contracts import Decision, Intent
@@ -9,6 +9,8 @@ from app.deps import require_role
 from app.engine import decide
 from app.identity import retailer_context
 from app.models import Retailer
+from app.whatsapp.service import simulate
+from app.whatsapp.types import SimulateResult
 
 router = APIRouter(prefix="/dev", tags=["dev"], dependencies=[Depends(require_role("distributor"))])
 
@@ -25,6 +27,19 @@ def try_decide(body: DecideRequest, db: Session = Depends(get_db)):
     if retailer is None:
         raise HTTPException(404, "No such retailer")
     return decide(body.intent, retailer_context(retailer, db), db)
+
+
+class SimulateRequest(BaseModel):
+    phone: str = Field(min_length=1, description="The retailer's number, any format: 923001234567, 0300-1234567")
+    text: str = Field(min_length=1, max_length=1000, description="The message, as typed on WhatsApp")
+
+
+@router.post("/simulate", response_model=SimulateResult)
+def simulate_message(body: SimulateRequest, db: Session = Depends(get_db)):
+    """Unaiza: type a retailer's WhatsApp message and see the agent's replies and what it
+    understood. Same path as a real message (same conversation, same orders); nothing is
+    sent to WhatsApp. The demo backup."""
+    return simulate(db, body.phone, body.text)
 
 
 # ---------------------------------------------------------------- demo login (TEMPORARY)

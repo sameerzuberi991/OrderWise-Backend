@@ -17,7 +17,7 @@ from app.whatsapp import llm, repository, sender, service
 from app.whatsapp.service import (MATCH_MARGIN, MATCH_THRESHOLD, NOT_REGISTERED, NeedsAnswer, accept_webhook,
                                   accepted_match, handle_inbound, normalise_units, parse_inbound, resolve_products,
                                   understand, verify_signature, verify_subscription)
-from app.whatsapp.service import placed_order, reply_problem
+from app.whatsapp.service import placed_order, reply_problem, simulate
 from app.whatsapp.session import load_session, save_session
 from app.whatsapp.types import ConversationState, InboundMessage, ProductMatch, Stage, StatusUpdate
 from tests.whatsapp import payloads as p
@@ -803,6 +803,34 @@ def test_a_reply_using_only_the_given_numbers_passes(reply):
 ])
 def test_a_reply_is_rejected_with_the_reason(reply, language, problem):
     assert reply_problem(reply, language, GIVEN) == problem
+
+
+# ---------------------------------------------------------------- simulate (/dev/simulate)
+def test_a_simulated_message_returns_the_replies_and_sends_nothing(known_shop, catalogue):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    result = simulate(None, "0300-1111111", " 2 carton surf chahiye ")
+    assert sender.outbox == []
+    assert len(result.replies) == 1 and result.replies[0].startswith("Aap ka order:\n1. Surf Excel 1kg: 24 piece")
+    debug = result.debug
+    assert (debug.language, debug.stage, debug.decision.price) == (Language.roman_ur, Stage.awaiting_confirm,
+                                                                   Decimal(18720))
+    assert debug.intent.items == [line(24, "piece", "surf", product_id=SURF.id)]
+    assert debug.matches == {"surf": catalogue["surf"]}
+    assert load_session(p.RETAILER).stage is Stage.awaiting_confirm   # the same conversation as WhatsApp
+
+    assert simulate(None, p.RETAILER, "haan").replies == ["✅ Order #101 confirm ho gaya. Total: *Rs 18,720*."]
+
+
+def test_a_simulated_question_shows_the_order_waiting_on_it(known_shop, catalogue):
+    catalogue["rose sharbat"] = [found(SYRUP.id, 0.97, SYRUP.name)]
+    debug = simulate(None, p.RETAILER, "2 carton rose sharbat chahiye").debug
+    assert (debug.stage, debug.ask.kind) == (Stage.awaiting_clarify, "pack_size")
+    assert debug.intent.items[0].product_id == SYRUP.id
+
+
+def test_a_simulated_unknown_number_is_told_it_is_not_registered(known_shop):
+    result = simulate(None, "923009999999", "salam")
+    assert result.replies == [NOT_REGISTERED] and result.debug.intent is None
 
 
 # ---------------------------------------------------------------- placed_order (pure)

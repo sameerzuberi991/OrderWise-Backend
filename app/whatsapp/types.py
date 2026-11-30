@@ -94,6 +94,21 @@ class Stage(str, Enum):
     menu = "menu"                           # the last reply offered *1* to repeat the last order
 
 
+class SimulateDebug(BaseModel):
+    """What the agent made of a simulated message (/dev/simulate)."""
+    language: Optional[Language] = None
+    stage: Stage = Stage.idle
+    intent: Optional[Intent] = None       # the settled Intent, or the one waiting on a question
+    ask: Optional[Ask] = None             # the question waiting for an answer, if any
+    matches: dict[str, list[ProductMatch]] = Field(default_factory=dict)  # per product the retailer named
+    decision: Optional[Decision] = None   # the quote waiting for "haan", if any
+
+
+class SimulateResult(BaseModel):
+    replies: list[str]
+    debug: SimulateDebug
+
+
 class ConversationState(BaseModel):
     """One retailer's conversation, kept in Redis at wa:conv:{phone}."""
     stage: Stage = Stage.idle

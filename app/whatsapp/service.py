@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import logging
 import re
+import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Optional
@@ -21,9 +22,9 @@ from app.tasks.whatsapp_tasks import process_inbound
 from app.whatsapp import embeddings, llm, prompts, replies, repository, session
 from app.whatsapp.menu import LATIN, URDU_SCRIPT, ascii_digits, bare_number, menu_parse
 from app.whatsapp.replies import NOT_REGISTERED, ask_text, follow_up_text
-from app.whatsapp.sender import send_message
+from app.whatsapp.sender import capture, send_message
 from app.whatsapp.types import (UNITS, Ask, ConversationState, InboundMessage, PlacedLine, PlacedOrder, PriceFact,
-                                ProductMatch, ReplyFacts, Stage, StatusUpdate)
+                                ProductMatch, ReplyFacts, SimulateDebug, SimulateResult, Stage, StatusUpdate)
 
 log = logging.getLogger("orderwise.whatsapp")
 
@@ -150,6 +151,24 @@ def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
     log.info("message %s from retailer %s: %s, %s, %d item(s), now %s", msg.wamid, retailer.id,
              intent.type.value, intent.language.value, len(intent.items), state.stage.value)
     return intent
+
+
+def simulate(db: Session, phone: str, text: str) -> SimulateResult:
+    """/dev/simulate, the demo backup: a message typed as if `phone` sent it on WhatsApp
+    goes through handle_inbound exactly as the worker runs it (same conversation in
+    Redis, same orders), but the replies are returned instead of sent."""
+    msg = InboundMessage(wamid=f"sim-{uuid.uuid4()}", from_phone=normalise_phone(phone), text=text.strip(),
+                         ts=datetime.now(timezone.utc))
+    with capture() as sent:
+        settled = handle_inbound(db, msg)
+    state = session.load_session(msg.from_phone)
+    intent = settled or state.pending_intent
+    named = [item.query for item in (intent.items if intent else []) if item.query]
+    return SimulateResult(
+        replies=[m["text"] for m in sent if m["text"] is not None],
+        debug=SimulateDebug(language=state.language, stage=state.stage, intent=intent, ask=state.pending_ask,
+                            matches={query: repository.match_product(db, query, k=3) for query in named},
+                            decision=state.pending_decision))
 
 
 # ---------------------------------------------------------------- answering (Task 7)
