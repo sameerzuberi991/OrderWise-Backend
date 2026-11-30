@@ -2,6 +2,7 @@
 these tests never read .env and need no database."""
 import hashlib
 import hmac
+import json
 import statistics
 import time
 
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
 from app.main import app
+from tests.whatsapp import payloads as p
 
 SECRET = "test-app-secret"
 VERIFY_TOKEN = "test-verify-token"
@@ -78,3 +80,25 @@ def test_the_signature_is_checked_before_the_body_is_parsed(webhook):
 def test_every_message_is_rejected_until_the_app_secret_is_set(webhook):
     use_settings(whatsapp_app_secret="")
     assert webhook.post("/webhook", content=BODY, headers={"X-Hub-Signature-256": sign(BODY, "")}).status_code == 401
+
+
+def post_signed(client, body: bytes):
+    return client.post("/webhook", content=body, headers={"X-Hub-Signature-256": sign(body),
+                                                          "Content-Type": "application/json"})
+
+
+def test_a_signed_message_reaches_the_service_and_is_marked_seen(webhook, fake_redis):
+    body = json.dumps(p.webhook(messages=[p.text("Bhai 2 carton surf", wamid="wamid.R1")])).encode()
+    assert post_signed(webhook, body).status_code == 200
+    assert fake_redis.exists("wa:seen:wamid.R1")
+
+
+def test_a_retried_delivery_still_gets_200_so_meta_stops_retrying(webhook):
+    body = json.dumps(p.webhook(messages=[p.text("haan", wamid="wamid.R2")])).encode()
+    assert post_signed(webhook, body).status_code == 200
+    assert post_signed(webhook, body).status_code == 200
+
+
+def test_a_signed_body_that_is_not_a_json_object_is_a_bad_request(webhook):
+    assert post_signed(webhook, b"{not json").status_code == 400
+    assert post_signed(webhook, b"[1, 2]").status_code == 400

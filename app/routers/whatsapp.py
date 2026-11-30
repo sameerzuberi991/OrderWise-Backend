@@ -3,6 +3,7 @@
 Only: check Meta's signature, parse the request, call app.whatsapp.service and
 answer fast. No business rules, no SQL, no Redis and no outbound HTTP here.
 """
+import json
 import logging
 from typing import Optional
 
@@ -10,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 
 from app.config import Settings, get_settings
-from app.whatsapp.service import verify_signature, verify_subscription
+from app.whatsapp.service import accept_webhook, verify_signature, verify_subscription
 
 log = logging.getLogger("orderwise.whatsapp")
 
@@ -38,4 +39,11 @@ async def receive_webhook(request: Request, settings: Settings = Depends(get_set
     if not verify_signature(raw_body, request.headers.get(SIGNATURE_HEADER, ""), settings.whatsapp_app_secret):
         log.warning("webhook rejected: bad or missing %s", SIGNATURE_HEADER)
         raise HTTPException(401, "Invalid signature")
+    try:
+        payload = json.loads(raw_body)
+    except ValueError:
+        raise HTTPException(400, "Body is not JSON")
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Body is not a JSON object")
+    accept_webhook(payload)
     return Response(status_code=200)
