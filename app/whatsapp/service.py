@@ -18,7 +18,7 @@ from app.identity import normalise_phone
 from app.tasks.whatsapp_tasks import process_inbound
 from app.whatsapp import embeddings, llm, prompts, repository, session
 from app.whatsapp.menu import LATIN, URDU_SCRIPT, bare_number, menu_parse
-from app.whatsapp.replies import ask_text
+from app.whatsapp.replies import NOT_REGISTERED, ask_text, follow_up_text
 from app.whatsapp.sender import send_message
 from app.whatsapp.types import (UNITS, Ask, ConversationState, InboundMessage, ProductMatch, Stage,
                                 StatusUpdate)
@@ -36,8 +36,9 @@ MATCH_MARGIN = 0.03
 
 SIGNATURE_PREFIX = "sha256="
 
-# The reply to a number that is not one of this distributor's retailers (architecture map F1 step 3).
-NOT_REGISTERED = "Sorry, this number is not registered with this distributor."
+# Message types that get no reply: an emoji reaction, or a WhatsApp system notice.
+# Every other type that isn't text (voice note, photo, sticker ...) gets a follow-up question.
+NOT_ANSWERED = {"reaction", "system"}
 
 
 def verify_signature(raw_body: bytes, header: str, app_secret: str) -> bool:
@@ -105,6 +106,11 @@ def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
     state = session.load_session(msg.from_phone)
     if state.last_inbound_at is None or msg.ts > state.last_inbound_at:
         state.last_inbound_at = msg.ts  # opens the 24-hour free-text window (G9)
+    if msg.kind != "text":  # a voice note, photo, sticker ...: ask them to type it (decided 30 Nov 2026)
+        session.save_session(msg.from_phone, state)
+        send_message(msg.from_phone, text=follow_up_text(msg.kind, state.language))
+        log.info("message %s from retailer %s: a %s message, asked to type it", msg.wamid, retailer.id, msg.kind)
+        return None
     if state.stage is Stage.awaiting_clarify:
         # A bare number answers the question; anything else is read as a new message.
         intent = _apply_answer(state, msg.text) or understand(msg.text, state)
@@ -258,11 +264,12 @@ def _intent_from_model(answer: dict, text: str) -> Intent:
 
 def _match_script(language: Language, text: str) -> Language:
     """The script is certain even when the model's label is not: text only in Urdu
-    script is `ur`, and text with no Urdu script is never `ur`."""
+    script is `ur`; text with no Urdu script is never `ur`, and code-switched text
+    in Latin letters is `roman_ur`, never `mixed` (decided 30 Nov 2026)."""
     has_urdu, has_latin = bool(URDU_SCRIPT.search(text)), bool(LATIN.search(text))
     if has_urdu and not has_latin:
         return Language.ur
-    if language is Language.ur and not has_urdu:
+    if language in (Language.ur, Language.mixed) and not has_urdu:
         return Language.roman_ur
     return language
 
@@ -290,13 +297,14 @@ def _inbound_message(raw: dict, our_number: str) -> Optional[InboundMessage]:
     sender = normalise_phone(raw.get("from", ""))
     if not sender or sender == our_number:
         return None  # an echo of a message we sent
-    if raw.get("type") != "text":
-        log.info("ignored a %s message from %s: only text is handled", raw.get("type"), sender)
+    kind = raw.get("type") or "unsupported"
+    if not raw.get("id") or kind in NOT_ANSWERED:
         return None
-    text = ((raw.get("text") or {}).get("body") or "").strip()
-    if not raw.get("id") or not text:
+    text = ((raw.get("text") or {}).get("body") or "").strip() if kind == "text" else ""
+    if kind == "text" and not text:
         return None
-    return InboundMessage(wamid=raw["id"], from_phone=sender, text=text, ts=_timestamp(raw.get("timestamp")))
+    return InboundMessage(wamid=raw["id"], from_phone=sender, kind=kind, text=text,
+                          ts=_timestamp(raw.get("timestamp")))
 
 
 def _status_update(raw: dict) -> Optional[StatusUpdate]:

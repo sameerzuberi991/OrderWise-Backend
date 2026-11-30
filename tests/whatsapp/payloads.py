@@ -25,6 +25,17 @@ def image(wamid: str = "wamid.IMG1", sender: str = RETAILER) -> dict:
             "image": {"id": "MEDIA_ID", "mime_type": "image/jpeg"}}
 
 
+def audio(wamid: str = "wamid.AUD1", sender: str = RETAILER) -> dict:
+    """A voice note."""
+    return {"from": sender, "id": wamid, "timestamp": SENT_AT, "type": "audio",
+            "audio": {"id": "MEDIA_ID", "mime_type": "audio/ogg; codecs=opus", "voice": True}}
+
+
+def reaction(wamid: str = "wamid.RCT1", sender: str = RETAILER) -> dict:
+    return {"from": sender, "id": wamid, "timestamp": SENT_AT, "type": "reaction",
+            "reaction": {"message_id": "wamid.OUT1", "emoji": "👍"}}
+
+
 def status(state: str, wamid: str = "wamid.OUT1", errors: list | None = None) -> dict:
     raw = {"id": wamid, "status": state, "timestamp": SENT_AT, "recipient_id": RETAILER}
     if errors:

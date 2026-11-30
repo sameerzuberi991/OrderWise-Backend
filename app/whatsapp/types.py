@@ -16,11 +16,12 @@ UNITS = ("piece", "dozen", "peti", "carton")
 
 
 class InboundMessage(BaseModel):
-    """One text message from a retailer, parsed from Meta's webhook."""
-    wamid: str        # Meta's message id; the duplicate check uses it
-    from_phone: str   # digits with the country code, e.g. 923001234567
-    text: str
-    ts: datetime      # when the retailer sent it, UTC
+    """One message from a retailer, parsed from Meta's webhook."""
+    wamid: str           # Meta's message id; the duplicate check uses it
+    from_phone: str      # digits with the country code, e.g. 923001234567
+    text: str            # empty unless kind is "text"
+    ts: datetime         # when the retailer sent it, UTC
+    kind: str = "text"   # Meta's message type: text, audio (voice notes), image, sticker ...
 
 
 class StatusUpdate(BaseModel):

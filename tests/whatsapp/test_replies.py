@@ -55,3 +55,17 @@ def test_the_cartons_question_without_a_known_size_only_asks_how_many():
     ask = Ask(kind="cartons", item_index=0, query="sharbat", product_name="Rose Syrup 800ml", unit="peti")
     assert ask_text(ask, Language.en) == "How many petis of Rose Syrup 800ml do you want? Reply with the number."
     assert ask_text(ask, Language.roman_ur) == "Rose Syrup 800ml ke kitne peti chahiye? Sirf number likh dein."
+
+
+def test_messages_we_cannot_read_get_a_follow_up_question():
+    from app.whatsapp.replies import follow_up_text
+    assert follow_up_text("audio", Language.ur).startswith("معذرت، ہم ابھی وائس نوٹ")
+    assert follow_up_text("image", Language.mixed) == follow_up_text("image", Language.roman_ur)
+    assert follow_up_text("sticker", None).startswith("Thanks! We can only read typed messages")
+    for kind in ("audio", "image"):
+        assert follow_up_text(kind, Language.en).endswith("for example: 2 carton surf excel")
+
+
+def test_unknown_numbers_are_answered_in_english():
+    from app.whatsapp.replies import NOT_REGISTERED
+    assert NOT_REGISTERED == "Sorry, this number is not registered with this distributor."

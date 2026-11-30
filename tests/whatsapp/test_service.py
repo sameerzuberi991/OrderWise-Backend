@@ -88,9 +88,16 @@ def test_other_webhook_fields_are_ignored():
     assert parse_inbound(p.webhook(messages=[p.text("from the business app")], field="smb_message_echoes")) == []
 
 
-def test_only_text_messages_are_kept():
-    found = parse_inbound(p.webhook(messages=[p.image(), p.text("haan", wamid="wamid.IN2")]))
-    assert [m.wamid for m in found] == ["wamid.IN2"]
+def test_voice_notes_and_photos_are_kept_with_their_kind_and_no_text():
+    found = parse_inbound(p.webhook(messages=[p.image(), p.audio(), p.text("haan", wamid="wamid.IN2")]))
+    assert [(m.wamid, m.kind, m.text) for m in found] == [
+        ("wamid.IMG1", "image", ""), ("wamid.AUD1", "audio", ""), ("wamid.IN2", "text", "haan")]
+
+
+def test_reactions_and_system_notices_are_dropped():
+    system = {"from": p.RETAILER, "id": "wamid.SYS1", "timestamp": p.SENT_AT, "type": "system",
+              "system": {"body": "changed their number"}}
+    assert parse_inbound(p.webhook(messages=[p.reaction(), system])) == []
 
 
 def test_messages_with_no_id_or_only_spaces_are_dropped():
@@ -246,6 +253,8 @@ def test_the_script_overrules_a_wrong_language_label(monkeypatch):
     assert understand("mera khata kitna hai?", ConversationState()).language is Language.roman_ur
     model_answers(monkeypatch, {"type": "khata_query", "language": "roman_ur", "items": []})
     assert understand("میرا کھاتہ", ConversationState()).language is Language.ur
+    model_answers(monkeypatch, {"type": "order", "language": "mixed", "items": []})   # code-switched Latin text
+    assert understand("Please send 2 cartons, aur rate bhi batao", ConversationState()).language is Language.roman_ur
 
 
 def test_confirm_counts_only_while_an_order_is_waiting_and_the_model_is_told_the_stage(monkeypatch):
@@ -462,3 +471,35 @@ def test_only_orders_need_a_quantity(known_shop, catalogue, monkeypatch, intent_
     settled = say("surf ka rate?")
     assert settled.items == [line(None, None, "surf", product_id=SURF.id)]
     assert sender.outbox == []
+
+
+# ---------------------------------------------------------------- voice notes and photos (decided 30 Nov)
+def test_a_voice_note_is_queued_like_any_new_message(queued):
+    assert [m.kind for m in accept_webhook(p.webhook(messages=[p.audio()]))] == ["audio"]
+    assert queued[0]["kind"] == "audio"
+
+
+def test_a_voice_note_gets_a_follow_up_question_in_the_conversations_language(known_shop):
+    save_session(p.RETAILER, ConversationState(language=Language.roman_ur))
+    msg = InboundMessage(wamid="wamid.V1", from_phone=p.RETAILER, kind="audio", text="", ts=SENT)
+    assert handle_inbound(None, msg) is None
+    assert sender.outbox[-1]["text"].startswith("Maaf kijiye, hum abhi voice note nahi sun sakte.")
+    assert load_session(p.RETAILER).last_inbound_at == SENT   # it still opens the 24-hour window
+
+
+def test_a_photo_from_a_new_conversation_is_answered_in_english(known_shop):
+    handle_inbound(None, InboundMessage(wamid="wamid.P1", from_phone=p.RETAILER, kind="image", text="", ts=SENT))
+    assert sender.outbox[-1]["text"].startswith("Thanks! We can only read typed messages for now.")
+
+
+def test_a_photo_while_a_question_is_open_keeps_the_question(known_shop, catalogue):
+    catalogue["rose sharbat"] = [found(SYRUP.id, 0.97, SYRUP.name)]
+    say("2 carton rose sharbat chahiye")
+    handle_inbound(None, InboundMessage(wamid="wamid.P2", from_phone=p.RETAILER, kind="image", text="", ts=SENT))
+    assert load_session(p.RETAILER).pending_ask.kind == "pack_size"
+    assert say("12", 3).items[0].qty == Decimal(24)   # the number still answers it
+
+
+def test_an_unknown_number_sending_a_photo_is_told_it_is_not_registered(known_shop):
+    handle_inbound(None, InboundMessage(wamid="wamid.P3", from_phone="923009999999", kind="image", text="", ts=SENT))
+    assert [m["text"] for m in sender.outbox] == [NOT_REGISTERED]

@@ -74,8 +74,6 @@ ROMAN_URDU = {"hai", "hain", "kya", "chahiye", "bhai", "karo", "kar", "nahi", "h
               "bhej", "bhejo", "ka", "ki", "ke", "kitna", "kitne", "theek", "wohi", "yaar", "salam", "aoa", "ji",
               "jee", "dena", "dedo", "batao", "bhi", "ho", "se", "ko", "pichla", "dobara", "thora", "kam", "khata",
               "adha", "darjan", "peti", "rehne"}
-ENGLISH = {"please", "send", "need", "want", "can", "could", "would", "you", "the", "of", "i", "we", "is", "what",
-           "how", "much", "my", "give", "thanks", "thank"}
 
 
 def menu_parse(text: str, state: ConversationState) -> Intent:
@@ -115,15 +113,13 @@ def bare_number(text: str) -> Optional[int]:
 
 
 def detect_language(text: str, words: list[str]) -> Language:
-    """Urdu script is `ur` (`mixed` with Roman Urdu words too); Latin text is
-    `roman_ur` or `en` by its words, `mixed` when it has both."""
+    """Urdu script is `ur` (`mixed` with Roman Urdu words too). Latin text with any
+    Roman Urdu word is `roman_ur`, however much English it mixes in (decided
+    30 Nov 2026); otherwise `en`."""
     roman = any(w in ROMAN_URDU for w in words)
     if URDU_SCRIPT.search(text):
         return Language.mixed if roman else Language.ur
-    english = any(w in ENGLISH for w in words)
-    if roman:
-        return Language.mixed if english else Language.roman_ur
-    return Language.en
+    return Language.roman_ur if roman else Language.en
 
 
 def _yes_or_no(words: list[str]) -> Optional[IntentType]:

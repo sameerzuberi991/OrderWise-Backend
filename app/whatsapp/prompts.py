@@ -6,7 +6,7 @@ on the NLU test set can be compared version by version.
 from app.contracts import IntentType, Language
 from app.whatsapp.types import UNITS, Stage
 
-INTENT_PROMPT_VERSION = "intent-v1"
+INTENT_PROMPT_VERSION = "intent-v2"  # v2 (30 Nov): code-switched Latin-letter text is roman_ur
 
 INTENT_SYSTEM = """\
 You read WhatsApp messages that shopkeepers in Pakistan send to their wholesale \
@@ -38,12 +38,11 @@ ctn = carton), otherwise null.
 
 language: the language and script of the message.
 - ur: Urdu written in Urdu script (مجھے، چاہئیں). Never use ur for a message in Latin letters.
-- roman_ur: Urdu written in Latin letters ("mera khata kitna hai?"). English product names and \
-single English words ("rate", "order", "carton") are normal and keep it roman_ur: \
-"Bhai 2 carton surf excel 1kg chahiye, rate kya hai?" is roman_ur.
-- en: English only.
-- mixed: a whole English phrase together with a Roman Urdu one ("Please send 2 cartons, aur rate bhi batao"), \
-or Urdu script together with Roman Urdu.
+- roman_ur: Urdu written in Latin letters ("mera khata kitna hai?"), including when it is mixed \
+with English words or whole English phrases: "Bhai 2 carton surf excel 1kg chahiye, rate kya hai?" \
+and "Please send 2 cartons, aur rate bhi batao" are both roman_ur.
+- en: English only, with no Urdu words.
+- mixed: only for Urdu script written together with Roman Urdu in one message.
 
 Never add products, amounts or prices that are not in the message."""
 

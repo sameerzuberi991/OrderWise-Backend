@@ -97,7 +97,7 @@ def test_a_price_question_names_the_product_without_a_quantity():
 @pytest.mark.parametrize("text, language", [
     ("Bhai 2 carton surf excel 1kg chahiye, rate kya hai?", Language.roman_ur),
     ("Please send 5 cartons of Nestle milk", Language.en),
-    ("Please send 2 cartons dettol soap, aur rate bhi batao", Language.mixed),
+    ("Please send 2 cartons dettol soap, aur rate bhi batao", Language.roman_ur),   # code-switched: Roman Urdu
     ("مجھے ۳ درجن انڈے چاہئیں", Language.ur),
     ("مجھے 2 carton surf chahiye", Language.mixed),
 ])
