@@ -29,7 +29,10 @@ FORBIDDEN = {
                                                    "app.whatsapp.repository", "app.routers"},
     "app/whatsapp/sender.py": WEB | SQL | REDIS | {"app.db", "app.whatsapp.service", "app.routers"},
     "app/whatsapp/types.py": WEB | SQL | REDIS | HTTP | {"app.db", "app.models", "app.whatsapp", "app.routers"},
-    "app/tasks/whatsapp_tasks.py": WEB | SQL | REDIS | HTTP | {"app.routers"},
+    # Tasks only hand over to one service function, so no data access of their own.
+    "app/tasks/whatsapp_tasks.py": WEB | SQL | REDIS | HTTP | {"app.routers", "app.identity", "app.models",
+                                                               "app.whatsapp.repository", "app.whatsapp.session",
+                                                               "app.whatsapp.sender"},
 }
 # Exceptions. The service may name the Session type on a `db` parameter; the
 # queries themselves live in repository.py.

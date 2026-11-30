@@ -46,3 +46,8 @@ def mark_seen(wamid: str) -> bool:
     SET NX EX (SETNX and its expiry in one step), so two deliveries of the same
     message arriving together cannot both get True."""
     return bool(get_redis().set(seen_key(wamid), "1", nx=True, ex=SEEN_TTL))
+
+
+def forget_seen(wamid: str) -> None:
+    """Undo mark_seen, so Meta's next delivery of this message counts as new."""
+    get_redis().delete(seen_key(wamid))

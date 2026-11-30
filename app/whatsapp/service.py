@@ -10,13 +10,20 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
+from sqlalchemy.orm import Session
+
 from app.identity import normalise_phone
-from app.whatsapp import session
+from app.tasks.whatsapp_tasks import process_inbound
+from app.whatsapp import repository, session
+from app.whatsapp.sender import send_message
 from app.whatsapp.types import InboundMessage, StatusUpdate
 
 log = logging.getLogger("orderwise.whatsapp")
 
 SIGNATURE_PREFIX = "sha256="
+
+# The reply to a number that is not one of this distributor's retailers (architecture map F1 step 3).
+NOT_REGISTERED = "Sorry, this number is not registered with this distributor."
 
 
 def verify_signature(raw_body: bytes, header: str, app_secret: str) -> bool:
@@ -58,17 +65,41 @@ def parse_inbound(payload: dict) -> list[InboundMessage | StatusUpdate]:
 
 
 def accept_webhook(payload: dict) -> list[InboundMessage]:
-    """Runs inside the webhook request: logs the status updates and returns the
-    messages not received before (Meta retries deliveries), ready to queue."""
-    new: list[InboundMessage] = []
+    """Runs inside the webhook request: logs the status updates and queues each
+    message not received before (Meta retries deliveries). Returns what it queued."""
+    queued: list[InboundMessage] = []
     for item in parse_inbound(payload):
         if isinstance(item, StatusUpdate):
             _log_status(item)
-        elif session.mark_seen(item.wamid):
-            new.append(item)
-        else:
+        elif not session.mark_seen(item.wamid):
             log.info("skipped %s: already received", item.wamid)
-    return new
+        else:
+            _queue(item)
+            queued.append(item)
+    return queued
+
+
+def handle_inbound(db: Session, msg: InboundMessage) -> None:
+    """Runs on the worker for each new message: find who is writing and record the
+    message in their conversation. A number that is not a retailer gets a short
+    reply and nothing else happens."""
+    retailer = repository.retailer_for_phone(db, msg.from_phone)
+    if retailer is None:
+        send_message(msg.from_phone, text=NOT_REGISTERED)
+        return
+    state = session.load_session(msg.from_phone)
+    if state.last_inbound_at is None or msg.ts > state.last_inbound_at:
+        state.last_inbound_at = msg.ts  # opens the 24-hour free-text window (G9)
+    session.save_session(msg.from_phone, state)
+    log.info("message %s from retailer %s recorded", msg.wamid, retailer.id)
+
+
+def _queue(msg: InboundMessage) -> None:
+    try:
+        process_inbound.delay(msg.model_dump(mode="json"))
+    except Exception:
+        session.forget_seen(msg.wamid)  # so Meta's retry of this delivery is processed
+        raise
 
 
 def _inbound_message(raw: dict, our_number: str) -> Optional[InboundMessage]:

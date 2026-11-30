@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 
 from app.contracts import Language
-from app.whatsapp.session import CONV_TTL, SEEN_TTL, load_session, mark_seen, save_session
+from app.whatsapp.session import CONV_TTL, SEEN_TTL, forget_seen, load_session, mark_seen, save_session
 from app.whatsapp.types import ConversationState, Stage
 
 PHONE = "923001111111"
@@ -52,3 +52,10 @@ def test_a_seen_message_id_is_remembered_for_48_hours(fake_redis):
     mark_seen("wamid.A")
     assert SEEN_TTL == 48 * 60 * 60
     assert SEEN_TTL - 5 <= fake_redis.ttl("wa:seen:wamid.A") <= SEEN_TTL
+
+
+def test_a_forgotten_message_id_counts_as_new_again():
+    mark_seen("wamid.A")
+    forget_seen("wamid.A")
+    assert mark_seen("wamid.A") is True
+    forget_seen("wamid.never-seen")  # forgetting an unknown id is harmless

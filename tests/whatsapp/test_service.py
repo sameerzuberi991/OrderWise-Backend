@@ -1,12 +1,20 @@
-"""Unit tests for app.whatsapp.service. No database or network; accept_webhook uses
-the in-memory Redis from conftest.py, everything else is pure."""
+"""Unit tests for app.whatsapp.service. No database or network: the retailer lookup
+is stubbed, Redis is the in-memory one from conftest.py, and everything else is pure."""
 import hashlib
 import hmac
+import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
-from app.whatsapp.service import accept_webhook, parse_inbound, verify_signature, verify_subscription
-from app.whatsapp.types import InboundMessage, StatusUpdate
+import pytest
+
+from app.contracts import Language
+from app.whatsapp import repository, sender, service
+from app.whatsapp.service import (NOT_REGISTERED, accept_webhook, handle_inbound, parse_inbound,
+                                  verify_signature, verify_subscription)
+from app.whatsapp.session import load_session, save_session
+from app.whatsapp.types import ConversationState, InboundMessage, Stage, StatusUpdate
 from tests.whatsapp import payloads as p
 
 SECRET = "test-app-secret"
@@ -109,14 +117,30 @@ def test_a_missing_timestamp_becomes_the_time_it_arrived():
     assert before <= message.ts <= datetime.now(timezone.utc)
 
 
-# ---------------------------------------------------------------- accept_webhook (Redis)
-def test_new_messages_are_returned_and_a_retried_delivery_is_not():
+# ---------------------------------------------------------------- accept_webhook (Redis + queue)
+def test_each_new_message_is_queued_once_and_a_retried_delivery_is_not(queued):
     payload = p.webhook(messages=[p.text("2 carton surf", wamid="wamid.A"), p.text("aur 1 peti", wamid="wamid.B")])
     assert [m.wamid for m in accept_webhook(payload)] == ["wamid.A", "wamid.B"]
     assert accept_webhook(payload) == []   # Meta delivering the same payload again
+    assert [q["wamid"] for q in queued] == ["wamid.A", "wamid.B"]
 
 
-def test_status_updates_are_logged_not_returned(caplog):
+def test_the_queued_message_is_plain_json_that_reads_back_unchanged(queued):
+    [sent] = accept_webhook(p.webhook(messages=[p.text("2 carton surf")]))
+    [payload] = queued
+    assert InboundMessage.model_validate(json.loads(json.dumps(payload))) == sent
+
+
+def test_a_message_that_cannot_be_queued_is_not_marked_seen(monkeypatch, fake_redis):
+    def broker_down(_payload):
+        raise ConnectionError("Redis is down")
+    monkeypatch.setattr(service, "process_inbound", SimpleNamespace(delay=broker_down))
+    with pytest.raises(ConnectionError):
+        accept_webhook(p.webhook(messages=[p.text("haan", wamid="wamid.X")]))
+    assert not fake_redis.exists("wa:seen:wamid.X")   # so Meta's retry is processed
+
+
+def test_status_updates_are_logged_not_returned(queued, caplog):
     failed = p.status("failed", wamid="wamid.OUT2", errors=[{"code": 131047, "title": "Re-engagement message"}])
     with caplog.at_level(logging.INFO, logger="orderwise.whatsapp"):
         assert accept_webhook(p.webhook(statuses=[p.status("read"), failed])) == []
@@ -124,3 +148,44 @@ def test_status_updates_are_logged_not_returned(caplog):
                for r in caplog.records)
     assert any(r.levelno == logging.WARNING and "131047: Re-engagement message" in r.getMessage()
                for r in caplog.records)
+    assert queued == []
+
+
+# ---------------------------------------------------------------- handle_inbound (worker side)
+SENT = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
+SHOP = SimpleNamespace(id=1, name="Al-Madina Store")
+
+
+def inbound(ts: datetime = SENT, sender_phone: str = p.RETAILER) -> InboundMessage:
+    return InboundMessage(wamid="wamid.IN1", from_phone=sender_phone, text="haan", ts=ts)
+
+
+@pytest.fixture()
+def known_shop(monkeypatch):
+    """The retailer lookup, stubbed: only p.RETAILER is a retailer."""
+    monkeypatch.setattr(repository, "retailer_for_phone", lambda db, phone: SHOP if phone == p.RETAILER else None)
+
+
+def test_an_unknown_number_is_told_it_is_not_registered_and_nothing_is_stored(known_shop, fake_redis):
+    handle_inbound(None, inbound(sender_phone="923009999999"))
+    assert [(m["to"], m["text"]) for m in sender.outbox] == [("923009999999", NOT_REGISTERED)]
+    assert fake_redis.keys("wa:conv:*") == []
+
+
+def test_a_retailer_message_opens_the_24_hour_window_and_sends_nothing(known_shop):
+    handle_inbound(None, inbound())
+    assert load_session(p.RETAILER).last_inbound_at == SENT
+    assert sender.outbox == []
+
+
+def test_an_older_message_processed_late_does_not_move_the_window_back(known_shop):
+    handle_inbound(None, inbound(ts=SENT))
+    handle_inbound(None, inbound(ts=SENT - timedelta(minutes=5)))
+    assert load_session(p.RETAILER).last_inbound_at == SENT
+
+
+def test_the_rest_of_the_conversation_is_kept(known_shop):
+    save_session(p.RETAILER, ConversationState(stage=Stage.awaiting_confirm, language=Language.roman_ur))
+    handle_inbound(None, inbound())
+    state = load_session(p.RETAILER)
+    assert (state.stage, state.language, state.last_inbound_at) == (Stage.awaiting_confirm, Language.roman_ur, SENT)

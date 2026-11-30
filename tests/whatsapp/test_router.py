@@ -1,16 +1,20 @@
-"""The /webhook routes through FastAPI's test client. Settings are overridden, so
-these tests never read .env and need no database."""
+"""The /webhook routes through FastAPI's test client. Settings are overridden, so these
+tests never read .env. Only the end-to-end tests at the bottom use the database."""
 import hashlib
 import hmac
 import json
 import statistics
 import time
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
 from app.main import app
+from app.whatsapp import sender
+from app.whatsapp.service import NOT_REGISTERED
+from app.whatsapp.session import load_session
 from tests.whatsapp import payloads as p
 
 SECRET = "test-app-secret"
@@ -87,18 +91,35 @@ def post_signed(client, body: bytes):
                                                           "Content-Type": "application/json"})
 
 
-def test_a_signed_message_reaches_the_service_and_is_marked_seen(webhook, fake_redis):
+def test_a_signed_message_is_marked_seen_and_queued(webhook, fake_redis, queued):
     body = json.dumps(p.webhook(messages=[p.text("Bhai 2 carton surf", wamid="wamid.R1")])).encode()
     assert post_signed(webhook, body).status_code == 200
     assert fake_redis.exists("wa:seen:wamid.R1")
+    assert [q["wamid"] for q in queued] == ["wamid.R1"]
 
 
-def test_a_retried_delivery_still_gets_200_so_meta_stops_retrying(webhook):
+def test_a_retried_delivery_still_gets_200_but_is_queued_once(webhook, queued):
     body = json.dumps(p.webhook(messages=[p.text("haan", wamid="wamid.R2")])).encode()
     assert post_signed(webhook, body).status_code == 200
     assert post_signed(webhook, body).status_code == 200
+    assert len(queued) == 1
 
 
 def test_a_signed_body_that_is_not_a_json_object_is_a_bad_request(webhook):
     assert post_signed(webhook, b"{not json").status_code == 400
     assert post_signed(webhook, b"[1, 2]").status_code == 400
+
+
+# ---------------------------------------------------------------- end to end, CELERY_EAGER=true
+# Webhook -> accept_webhook -> process_inbound (run inline) -> handle_inbound, on the seeded database.
+def test_end_to_end_an_unknown_number_is_told_it_is_not_registered(webhook, db):
+    body = json.dumps(p.webhook(messages=[p.text("salam", wamid="wamid.E1", sender="923009999999")])).encode()
+    assert post_signed(webhook, body).status_code == 200
+    assert [(m["to"], m["text"]) for m in sender.outbox] == [("923009999999", NOT_REGISTERED)]
+
+
+def test_end_to_end_a_retailer_message_is_recorded_in_their_session(webhook, db):
+    body = json.dumps(p.webhook(messages=[p.text("Bhai 2 carton surf", wamid="wamid.E2")])).encode()
+    assert post_signed(webhook, body).status_code == 200
+    assert load_session(p.RETAILER).last_inbound_at == datetime.fromtimestamp(int(p.SENT_AT), tz=timezone.utc)
+    assert sender.outbox == []
