@@ -1,0 +1,48 @@
+"""What the Engine depends on, as small interfaces.
+
+The Engine never imports SQLAlchemy, an LLM client or the system clock. It is
+handed objects that satisfy these Protocols: the SQL versions in production
+(`app/engine/sql.py`), in-memory fakes in tests, and later a store that replays
+a saved trace for the FYP-II evaluation.
+"""
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Protocol
+from uuid import UUID
+
+from app.contracts import DecisionTrace, Language
+from app.engine.types import EngineFacts
+
+Clock = Callable[[], datetime]
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@dataclass(frozen=True, slots=True)
+class Explanation:
+    text: str
+    model: str | None        # None = written by a template, not an LLM
+    prompt_version: str
+
+
+class EngineStore(Protocol):
+    """Read-only access to what a decision needs."""
+
+    def pricing_facts(self, product_ids: Sequence[int], segment: str | None, at: datetime) -> EngineFacts:
+        """The requested products, and the offers that could apply to them at `at`."""
+        ...
+
+
+class TraceSink(Protocol):
+    def save(self, trace: DecisionTrace) -> UUID:
+        """Store one trace in the caller's unit of work and return its id. Never commits."""
+        ...
+
+
+class Explainer(Protocol):
+    def explain(self, trace: DecisionTrace, language: Language) -> Explanation:
+        """Word the decision in `trace` for the retailer. Sees only the trace."""
+        ...

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.contracts import Decision, Intent
 from app.db import get_db
 from app.deps import require_role
-from app.engine import decide
+from app.engine import Engine, EngineError, get_engine
 from app.identity import retailer_context
 from app.models import Retailer
 
@@ -19,12 +19,17 @@ class DecideRequest(BaseModel):
 
 
 @router.post("/decide", response_model=Decision)
-def try_decide(body: DecideRequest, db: Session = Depends(get_db)):
-    """Run an Intent through the engine by hand (fake engine until Faizan's lands)."""
+def try_decide(body: DecideRequest, db: Session = Depends(get_db), engine: Engine = Depends(get_engine)):
+    """Run an Intent through the engine by hand. Saves the decision trace."""
     retailer = db.get(Retailer, body.retailer_id)
     if retailer is None:
         raise HTTPException(404, "No such retailer")
-    return decide(body.intent, retailer_context(retailer, db), db)
+    try:
+        decision = engine.decide(body.intent, retailer_context(retailer, db))
+    except EngineError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    db.commit()
+    return decision
 
 
 # ---------------------------------------------------------------- demo login (TEMPORARY)
