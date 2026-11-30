@@ -82,7 +82,7 @@ and safe to re-run, and it also switches on pgvector.
 | `app/deps.py` | Login and role checks: `get_current_user`, `require_role`, `current_retailer_id`. |
 | `app/traces.py` | `record_trace` / `get_trace` for the `decision_traces` table. |
 | `app/models.py` | ORM models for every table in `schema.sql`. |
-| `app/celery_app.py`, `app/tasks.py` | Background jobs. `CELERY_EAGER=true` runs them inline without Redis. |
+| `app/celery_app.py`, `app/tasks/` | Background jobs. `CELERY_EAGER=true` runs them inline without Redis. |
 | `docs/shared-decisions.md` | Every decision the team agreed (all confirmed 29 Nov 2026), with its status and owner. |
 | `docs/architecture-map.md` | How the modules fit together: hand-offs, data model, flows, endpoints, jobs. |
 
