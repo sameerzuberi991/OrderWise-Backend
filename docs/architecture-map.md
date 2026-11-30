@@ -15,7 +15,7 @@ OrderWise · FYP-I build reference
 
 How a WhatsApp message becomes a priced, explained order, and how reminders, the retailer dashboard and invoice reconciliation sit around it. Every hop names the function, its parameters, what it returns and which tables it touches.
 
-Evaluation **Mon 7 Dec 2026** Mapped **29 Nov 2026** · Updated **29 Nov 2026** after the team accepted every proposed decision (see `docs/shared-decisions.md`) Sources: FYP-I plan (13 Nov), six team plans, `shared-decisions.md`, `schema.sql`, `contracts.py`
+Evaluation **Mon 7 Dec 2026** Mapped **29 Nov 2026** · Updated **29 Nov 2026** after the team accepted every proposed decision (see `docs/shared-decisions.md`) · WhatsApp flow (F1) updated **30 Nov 2026** as built Sources: FYP-I plan (13 Nov), six team plans, `shared-decisions.md`, `schema.sql`, `contracts.py`
 
 #### Who owns it
 
@@ -314,7 +314,7 @@ Unaiza
 | id · product_id | bigint · FK |  |
 | --- | --- | --- |
 | alias | text | "sarf", "surf 1 kilo", "سرف" |
-| embedding | vector(N) | Added once Unaiza picks the embedding model (G10) |
+| embedding | vector(384) | intfloat/multilingual-e5-small (G10). Filled by `refresh_aliases`, and again before matching whenever any are missing |
 
 #### users
 
@@ -385,7 +385,7 @@ Retailer types: "Bhai 2 carton surf excel 1kg chahiye, rate kya hai?"
 
 Meta*→*/webhook*→*Redis queue*→*process_inbound*→*understand*→*resolve_products*→*decide*→*send_message*→*place_order
 
-1. Unaiza`POST /webhook → receive_webhook(request)`syncPlanned
+1. Unaiza`POST /webhook → receive_webhook(request)`syncBuilt
 
    Check Meta's signature on the raw body before anything else. A bad signature gets a 401 and nothing is processed.
 
@@ -396,9 +396,9 @@ Meta*→*/webhook*→*Redis queue*→*process_inbound*→*understand*→*resolve
    out
 
    `200` in under 100 ms, every time, so Meta never retries because we were slow
-2. Unaiza`parse_inbound(payload: dict) → list[InboundMessage | StatusUpdate]`syncPlanned
+2. Unaiza`parse_inbound(payload: dict) → list[InboundMessage | StatusUpdate]`syncBuilt
 
-   Drop echoes of our own messages, log delivered and read updates, and skip anything already seen (Meta retries). Then queue the message.
+   Drop echoes of our own messages, log delivered and read updates, and skip anything already seen (Meta retries). Then queue the message. Voice notes, photos and stickers are queued too and get a reply asking them to type the order; reactions and system notices are dropped.
 
    redis
 
@@ -407,9 +407,9 @@ Meta*→*/webhook*→*Redis queue*→*process_inbound*→*understand*→*resolve
    then
 
    `process_inbound.delay(msg.model_dump())`
-3. Unaiza`process_inbound(msg: dict) → None`CeleryPlanned
+3. Unaiza`process_inbound(msg: dict) → None`CeleryBuilt
 
-   Work out who is writing and load the conversation so far. An unknown number gets a short "not registered with this distributor" reply and the flow stops.
+   Work out who is writing and load the conversation so far. An unknown number gets a short "not registered with this distributor" reply, in English, and the flow stops. The task only hands over to `handle_inbound(db, msg)` in the service.
 
    calls
 
@@ -419,9 +419,9 @@ Meta*→*/webhook*→*Redis queue*→*process_inbound*→*understand*→*resolve
    tables
 
    retailerswa:conv:{phone}
-4. Unaiza`understand(text: str, state: ConversationState) → Intent`LLMPlanned
+4. Unaiza`understand(text: str, state: ConversationState) → Intent`LLMBuilt
 
-   Claude, with structured output whose schema is `Intent`, detects the language and pulls out the items. On a timeout or error it retries on Groq. If both fail, it falls back to `menu_parse(text, state)`, the Python port of the numbered menu.
+   Groq (`openai/gpt-oss-20b`) with strict structured output detects the language and pulls out the items, writing each product in English letters (prompt `intent-v3`). On an error, an unusable answer or after 5 seconds it falls back to `menu_parse(text, state)`, the rules port of the old bot. Claude can be put back in front of Groq later without changing the flow.
 
    out
 
@@ -429,10 +429,10 @@ Meta*→*/webhook*→*Redis queue*→*process_inbound*→*understand*→*resolve
 
    note
 
-   "haan", "theek hai" and "nahi" should come back as `confirm` or `cancel`, two types that don't exist yet (G2)
-5. Unaiza`resolve_products(db, items: list[IntentItem]) → list[IntentItem]`pgvectorPlanned
+   "haan", "theek hai" and "nahi" come back as `confirm` or `cancel` (G2), only while a quote waits. Latin-letter text with any Urdu is `roman_ur`; `mixed` is only Urdu script with Roman Urdu, and is answered in Roman Urdu.
+5. Unaiza`resolve_products(db, items: list[IntentItem]) → list[IntentItem]`pgvectorBuilt
 
-   For each item still without a product, call `match_product(db, query, k=3) → list[ProductMatch]`. A score of 0.82 or more is taken as the match; below that, the agent asks back ("Surf Excel 1kg ya 500g?") and stops. Then `normalise_units()` converts dozen, peti and carton into pieces using `products.pack_size`.
+   For each item still without a product, call `match_product(db, query, k=3) → list[ProductMatch]` (intfloat/multilingual-e5-small, `vector(384)`). The best match is taken when it scores at least 0.90 and is 0.03 ahead of the next product; otherwise the agent asks back with numbered options ("Surf Excel 1kg ya 500g?") and stops. Then `normalise_units()` converts dozen, peti and carton into pieces using `products.pack_size`; an unknown carton size, or an order with no amount, is asked about in cartons. Missing alias vectors (after a re-seed or an `/inventory` change) are filled in first.
 
    tables
 
@@ -451,9 +451,13 @@ Meta*→*/webhook*→*Redis queue*→*process_inbound*→*understand*→*resolve
 7. Faizan`decide(intent, retailer, db) → Decision`pure + LLMFake
 
    Prices the basket, picks offers, holds the floor, explains it and saves the trace. The steps inside are in [F2](#f2).
-8. Unaiza`render_reply(decision: Decision, language: Language) → str`syncPlanned
+8. Unaiza`render_reply(decision: Decision, language: Language) → str`syncBuilt
 
-   A fixed layout: the items, list price, discount, total, then the engine's explanation, ending with "Confirm karne ke liye *haan* likhein". The text is built from the Decision, so it never shows a price the engine didn't set. The pending decision is saved to the session.
+   A fixed layout: the items, list price, discount, total, then the engine's explanation, ending with "Confirm karne ke liye *haan* likhein". The text is built from the Decision, so it never shows a price the engine didn't set. The pending decision is saved to the session. "Wohi pichla order" repeats the last order's lines through `decide()`.
+
+   note
+
+   Messages that are not orders (greetings, khata and price questions, haggling, anything not understood) get a short Groq reply written only from our own facts: the khata balance, or the engine's prices for the items asked about (priced by `decide()` as an order that is never kept). A guard rejects any number not in the facts, links and the wrong script, and a fixed reply goes out instead.
 
    redis
 
@@ -464,6 +468,10 @@ Meta*→*/webhook*→*Redis queue*→*process_inbound*→*understand*→*resolve
 10. Sameer`place_order(db, retailer_id, items: list[DecisionItem], source, trace_id) → Order`syncPlanned
 
     The retailer replies "haan". Steps 1–4 run again, the Intent comes back as `confirm`, and the pending Decision is turned into an order exactly as priced. The reply gives the order number, and the session is cleared.
+
+    note
+
+    Built on the WhatsApp side (30 Nov) with today's `place_order(db, retailer_id, [(product_id, qty)], source="whatsapp", trace_id)`, once per quote (`wa:placed:{trace_id}`). It still stores the list price and caps lines at stock, so the reply names every way the order differs from the quote until it takes `DecisionItem`s and stores `net_unit_price` (G7).
 
     tables
 
@@ -681,9 +689,9 @@ POST /me/invoices*→*process_invoice*→*extract_lines*→*match + reconcile*�
    tables
 
    invoice_linesinvoices
-4. SameerUnaiza`match_product(db, description, k=1) → ProductMatch`pgvectorPlanned
+4. SameerUnaiza`match_product(db, description, k=1) → list[ProductMatch]`pgvectorPlanned
 
-   The same matcher as the WhatsApp side, so "SURF EXL 1KG" on a bill finds product 14.
+   The same matcher as the WhatsApp side, so "SURF EXL 1KG" on a bill finds product 14. It returns a list, best first (empty when nothing is embedded), as in F1 step 5; built on the WhatsApp side.
 
    tables
 
@@ -720,9 +728,9 @@ Every HTTP route the FYP-I demo needs. Retailer routes live under `/me` (decided
 | GET | `/retailers/me` | retailer | → `RetailerOut` | Sameer | Built |
 | GET | `/retailers` | distributor | → `RetailerOut[]` | Sameer | Built |
 | WhatsApp |  |  |  |  |  |
-| GET | `/webhook` | Meta | `hub.mode, hub.verify_token, hub.challenge` → challenge | Unaiza | Planned |
-| POST | `/webhook` | Meta, signed | Meta payload → `200` at once | Unaiza | Planned |
-| POST | `/dev/simulate` | distributor, dev | `{phone, text}` → `{replies[], debug{language, intent, matches, decision}}` | Unaiza | Planned |
+| GET | `/webhook` | Meta | `hub.mode, hub.verify_token, hub.challenge` → challenge | Unaiza | Built |
+| POST | `/webhook` | Meta, signed | Meta payload → `200` at once | Unaiza | Built |
+| POST | `/dev/simulate` | distributor, dev | `{phone, text}` → `{replies[], debug{language, stage, intent, ask, matches, decision}}` | Unaiza | Built |
 | Retailer dashboard |  |  |  |  |  |
 | GET | `/me/orders` | retailer | `?limit` → `OrderOut[]` | Sameer | Built |
 | POST | `/me/orders/{id}/reorder` | retailer | → places the order at today’s list price now; → `Decision` to confirm once the engine exists | Sameer | Built (first half) |
@@ -752,15 +760,17 @@ Every HTTP route the FYP-I demo needs. Retailer routes live under `/me` (decided
 
 | Celery task | Runs when | Owner |
 | --- | --- | --- |
-| `process_inbound(msg)` | Each WhatsApp message, queued by the webhook | Unaiza |
+| `process_inbound(msg)` Built | Each WhatsApp message, queued by the webhook | Unaiza |
+| `refresh_aliases()` Built | By hand; matching also does it whenever vectors are missing | Unaiza |
 | `daily_reminders()` | Beat, 04:00 UTC = 09:00 PKT | Faizan |
 | `process_invoice(invoice_id)` | Each invoice upload | Sameer |
 | `ping()` Built | By hand, to check the worker is alive | Shared |
 
 | Redis key | Holds | TTL |
 | --- | --- | --- |
-| `wa:conv:{phone}` | `ConversationState`: stage (`idle · awaiting_confirm · awaiting_clarify · menu`), language, pending_decision, last_inbound_at | 24 h, reset on each message |
+| `wa:conv:{phone}` | `ConversationState`: stage (`idle · awaiting_confirm · awaiting_clarify · menu`), language, pending_decision, last_inbound_at, and while a question is open pending_intent and pending_ask | 24 h, reset on each message |
 | `wa:seen:{wamid}` | "1", so a retried webhook is processed once | 48 h |
+| `wa:placed:{trace_id}` | "1", so two "haan" for one quote place one order | 24 h |
 | `expl:{trace_id}` | Cached explanation text for dashboard suggestions | 24 h |
 | Celery broker | Job queue and results | Celery default |
 
@@ -772,8 +782,8 @@ Both backends run on the same database while this happens. Retire each Node file
 
 | Node today | Becomes | What changes | Owner |
 | --- | --- | --- | --- |
-| `routes/webhook.js` | `app/whatsapp/webhook.py` | Meta only (WaSender is dropped), signature check, reply at once and queue the work | Unaiza |
-| `services/conversation.js` | `app/whatsapp/menu.py` | Becomes the fallback when Claude and Groq are both down; tests move to pytest | Unaiza |
+| `routes/webhook.js` | `app/routers/whatsapp.py`, `app/whatsapp/service.py` | Meta only (WaSender is dropped), signature check, reply at once and queue the work | Unaiza · **Done 30 Nov** |
+| `services/conversation.js` | `app/whatsapp/menu.py` | Becomes the fallback when Groq is down; tests move to pytest | Unaiza · **Done 30 Nov** |
 | `services/whatsapp.js` | `app/whatsapp/sender.py` | Exists as a fake; the Meta Cloud API call goes in its body | Unaiza |
 | `services/reorder.js` | `app/engine/reorder.py` | "Most ordered" becomes a gap-based prediction with an explanation | Faizan |
 | `routes/orders.js` | `app/routers/orders.py` | Records the price at order time, the source and trace_id, and the khata debit on fulfil | Sameer · **Done 29 Nov** |
@@ -860,5 +870,7 @@ Mapping the flows end to end turned up things the plans and the schema don't cov
     pgvector is switched on, but `product_aliases` has nowhere to store vectors until the embedding model is chosen.
 
     **Fix:** pick the model, add `embedding vector(N)`, and add an alias row for every product's own name so one search covers both.
+
+    **Done 30 Nov:** intfloat/multilingual-e5-small, `vector(384)`, name aliases added; in Supabase too.
 
 FYP-II items are left out on purpose: negotiation rounds, the distributor dashboard, mobile offline sync and the LLM-as-judge evaluation. The trace format above is what that evaluation will read, so it is worth getting right now.
