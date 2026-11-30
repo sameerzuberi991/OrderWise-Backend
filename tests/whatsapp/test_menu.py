@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from app.contracts import IntentType, Language
-from app.whatsapp.menu import bare_number, menu_parse
+from app.whatsapp.menu import ascii_digits, bare_number, menu_parse
 from app.whatsapp.types import ConversationState, Stage
 
 IDLE = ConversationState()
@@ -110,3 +110,7 @@ def test_language_is_read_from_script_and_words(text, language):
                                           ("2 carton", None), ("do", None), ("", None)])
 def test_a_bare_number_reply(text, number):
     assert bare_number(text) == number
+
+
+def test_urdu_and_arabic_digits_are_written_as_0_to_9():
+    assert ascii_digits("۱۸۷۲۰ aur ١٢") == "18720 aur 12"

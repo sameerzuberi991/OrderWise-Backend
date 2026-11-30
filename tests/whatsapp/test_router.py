@@ -6,12 +6,17 @@ import json
 import statistics
 import time
 from datetime import datetime, timezone
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
 from app.config import Settings, get_settings
+from app.identity import khata_balance, retailer_for_phone
 from app.main import app
+from app.models import Order
+from app.services.orders import load_orders
 from app.whatsapp import sender
 from app.whatsapp.service import NOT_REGISTERED, refresh_aliases
 from app.whatsapp.session import load_session
@@ -131,11 +136,52 @@ def say(client, text: str, wamid: str):
     assert post_signed(client, body).status_code == 200
 
 
-def test_end_to_end_a_clear_order_is_matched_with_nothing_to_ask(webhook, catalogue):
-    say(webhook, "Bhai 2 carton surf chahiye", "wamid.E2")   # "surf" is an alias; 12 per carton
+def new_orders(db, since: int) -> list[Order]:
+    db.expire_all()
+    return list(db.scalars(select(Order).where(Order.id > since)))
+
+
+def test_end_to_end_a_clear_order_is_quoted_and_haan_places_it(webhook, catalogue):
+    before = catalogue.scalar(select(func.max(Order.id)))
+    say(webhook, "Bhai 2 carton surf chahiye", "wamid.E2")   # "surf" is an alias; 12 per carton, Rs 780 each
     state = load_session(p.RETAILER)
     assert state.last_inbound_at == datetime.fromtimestamp(int(p.SENT_AT), tz=timezone.utc)
-    assert (state.stage, state.pending_ask, sender.outbox) == (Stage.idle, None, [])
+    assert (state.stage, state.pending_ask) == (Stage.awaiting_confirm, None)
+    assert sender.outbox[-1]["text"] == (
+        "Aap ka order:\n1. Surf Excel 1kg: 24 piece × Rs 780 = Rs 18,720\nTotal: *Rs 18,720*\n\n"
+        "Confirm karne ke liye *haan* likhein, cancel ke liye *nahi*.")
+
+    say(webhook, "haan", "wamid.E2b")
+    [order] = new_orders(catalogue, before)
+    assert (order.source, order.status) == ("whatsapp", "pending")
+    assert [(i.product.name, i.quantity, i.unit_price) for i in order.items] == [("Surf Excel 1kg", 24, Decimal(780))]
+    assert order.trace_id is None   # the stand-in engine saves no trace to link
+    assert sender.outbox[-1]["text"] == f"✅ Order #{order.id} confirm ho gaya. Total: *Rs 18,720*."
+    assert load_session(p.RETAILER).stage is Stage.idle
+
+
+def test_end_to_end_nahi_places_nothing(webhook, catalogue):
+    before = catalogue.scalar(select(func.max(Order.id)))
+    say(webhook, "2 carton surf chahiye", "wamid.E5")
+    say(webhook, "nahi", "wamid.E6")
+    assert new_orders(catalogue, before) == []
+    assert sender.outbox[-1]["text"] == "Theek hai, order cancel kar diya."
+
+
+def test_end_to_end_a_khata_question_gets_the_balance(webhook, catalogue):
+    retailer = retailer_for_phone(catalogue, p.RETAILER)
+    owed = khata_balance(catalogue, retailer.id)
+    say(webhook, "mera khata batao", "wamid.E7")   # Groq is off in tests: the fixed reply
+    assert sender.outbox[-1]["text"] == f"{retailer.name}, aap ka khata baqaya *Rs {owed:,.0f}* hai."
+
+
+def test_end_to_end_wohi_pichla_order_quotes_the_last_order(webhook, catalogue):
+    retailer = retailer_for_phone(catalogue, p.RETAILER)
+    [last] = load_orders(catalogue, retailer_id=retailer.id, limit=1)
+    say(webhook, "wohi pichla order bhej do", "wamid.E8")
+    quote = load_session(p.RETAILER).pending_decision
+    assert [(i.product_id, int(i.qty)) for i in quote.items] == [(i.product_id, i.quantity) for i in last.items
+                                                                   if i.product.active]
 
 
 def test_end_to_end_a_carton_of_unknown_size_is_asked_about_and_the_answer_settles_it(webhook, catalogue):
@@ -147,5 +193,6 @@ def test_end_to_end_a_carton_of_unknown_size_is_asked_about_and_the_answer_settl
 
     say(webhook, "12", "wamid.E4")
     state = load_session(p.RETAILER)
-    assert (state.stage, state.pending_intent, state.pending_ask) == (Stage.idle, None, None)
-    assert len(sender.outbox) == 1   # settled: nothing more to ask
+    assert (state.stage, state.pending_intent, state.pending_ask) == (Stage.awaiting_confirm, None, None)
+    assert len(sender.outbox) == 2   # settled: the quote follows the question
+    assert "Rose Syrup 800ml: 24 piece" in sender.outbox[-1]["text"]

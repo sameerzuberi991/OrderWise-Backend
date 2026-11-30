@@ -1,6 +1,7 @@
 """Conversation state in Redis (Unaiza). DATA ACCESS layer.
 
-Keys: wa:conv:{phone} (ConversationState, 24 h) and wa:seen:{wamid} (dedupe, 48 h).
+Keys: wa:conv:{phone} (ConversationState, 24 h), wa:seen:{wamid} (dedupe, 48 h)
+and wa:placed:{trace_id} (a confirmed quote, 24 h).
 Reads and writes only: no business rules, no Postgres, no FastAPI.
 """
 import logging
@@ -46,6 +47,21 @@ def mark_seen(wamid: str) -> bool:
     SET NX EX (SETNX and its expiry in one step), so two deliveries of the same
     message arriving together cannot both get True."""
     return bool(get_redis().set(seen_key(wamid), "1", nx=True, ex=SEEN_TTL))
+
+
+def claim_decision(trace_id: str) -> bool:
+    """True only for the first caller per quote, so two "haan" messages handled at the
+    same time place one order. One SET NX EX, like mark_seen."""
+    return bool(get_redis().set(placed_key(trace_id), "1", nx=True, ex=CONV_TTL))
+
+
+def release_decision(trace_id: str) -> None:
+    """Undo claim_decision after placing the order failed."""
+    get_redis().delete(placed_key(trace_id))
+
+
+def placed_key(trace_id: str) -> str:
+    return f"wa:placed:{trace_id}"
 
 
 def forget_seen(wamid: str) -> None:

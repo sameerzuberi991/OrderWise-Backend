@@ -1,9 +1,14 @@
 """app.whatsapp.repository against the seeded test database (the `db` fixture)."""
+import uuid
+from decimal import Decimal
+
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app import identity
-from app.models import Product, ProductAlias
+from app.contracts import Decision, DecisionAction, DecisionItem, IntentItem
+from app.models import DecisionTrace, Order, Product, ProductAlias
+from app.services.orders import load_orders
 from app.whatsapp import embeddings, repository
 from tests.whatsapp import payloads as p
 
@@ -99,3 +104,57 @@ def test_products_are_fetched_by_id(db):
     surf = db.scalar(select(Product).where(Product.sku == "SE-DTG-1KG"))
     assert repository.products_by_id(db, [surf.id]) == {surf.id: surf}
     assert repository.products_by_id(db, []) == {}
+
+
+# ---------------------------------------------------------------- orders
+def shop(db):
+    return repository.retailer_for_phone(db, p.RETAILER)
+
+
+def test_the_last_order_comes_back_as_lines_in_pieces(db):
+    [last] = load_orders(db, retailer_id=shop(db).id, limit=1)
+    assert repository.last_order_items(db, shop(db).id) == [
+        IntentItem(product_id=i.product_id, qty=Decimal(i.quantity), unit="piece") for i in last.items]
+
+
+def test_a_retailer_who_never_ordered_has_no_last_order(db):
+    retailer = shop(db)
+    db.execute(delete(Order).where(Order.retailer_id == retailer.id))
+    assert repository.last_order_items(db, retailer.id) == []
+
+
+def quote(db, *lines: tuple[str, int], trace_id: str = "not-a-saved-trace") -> Decision:
+    items = []
+    for sku, qty in lines:
+        product = db.scalar(select(Product).where(Product.sku == sku))
+        items.append(DecisionItem(product_id=product.id, name=product.name, qty=qty, unit_price=product.unit_price,
+                                  net_unit_price=product.unit_price, line_total=product.unit_price * qty))
+    return Decision(action=DecisionAction.assist_order, items=items, price=sum(i.line_total for i in items),
+                    explanation="", trace_id=trace_id)
+
+
+def test_a_confirmed_quote_becomes_a_committed_whatsapp_order(db):
+    order_id, added, skipped = repository.create_order(db, shop(db).id, quote(db, ("SE-DTG-1KG", 24)))
+    db.rollback()   # it was committed, so it survives a rollback
+    order = db.get(Order, order_id)
+    assert (order.source, order.status, order.trace_id) == ("whatsapp", "pending", None)
+    assert [(i.quantity, i.unit_price) for i in order.items] == [(24, Decimal(780))]
+    assert ([a["quantity"] for a in added], skipped) == ([24], [])
+
+
+def test_the_order_is_linked_to_the_trace_only_when_the_engine_saved_one(db):
+    saved = DecisionTrace(kind="engine", action="assist_order")
+    db.add(saved)
+    db.commit()
+    order_id, _, _ = repository.create_order(db, shop(db).id, quote(db, ("SE-DTG-1KG", 1), trace_id=str(saved.id)))
+    assert db.get(Order, order_id).trace_id == saved.id
+    order_id, _, _ = repository.create_order(db, shop(db).id, quote(db, ("SE-DTG-1KG", 1), trace_id=str(uuid.uuid4())))
+    assert db.get(Order, order_id).trace_id is None
+
+
+def test_nothing_in_stock_creates_no_order(db):
+    corn_flour = quote(db, ("RF-CF-300", 6))   # seeded with no stock
+    before = db.scalar(select(func.count()).select_from(Order))
+    order_id, added, skipped = repository.create_order(db, shop(db).id, corn_flour)
+    assert (order_id, added, [s["reason"] for s in skipped]) == (None, [], ["out of stock"])
+    assert db.scalar(select(func.count()).select_from(Order)) == before

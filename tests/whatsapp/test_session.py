@@ -2,7 +2,8 @@
 from datetime import datetime, timezone
 
 from app.contracts import Language
-from app.whatsapp.session import CONV_TTL, SEEN_TTL, forget_seen, load_session, mark_seen, save_session
+from app.whatsapp.session import (CONV_TTL, SEEN_TTL, claim_decision, forget_seen, load_session, mark_seen,
+                                  release_decision, save_session)
 from app.whatsapp.types import ConversationState, Stage
 
 PHONE = "923001111111"
@@ -59,3 +60,17 @@ def test_a_forgotten_message_id_counts_as_new_again():
     forget_seen("wamid.A")
     assert mark_seen("wamid.A") is True
     forget_seen("wamid.never-seen")  # forgetting an unknown id is harmless
+
+
+# ---------------------------------------------------------------- wa:placed:{trace_id}
+def test_a_quote_is_claimed_once_for_a_day(fake_redis):
+    assert claim_decision("trace-1") is True
+    assert claim_decision("trace-1") is False
+    assert claim_decision("trace-2") is True
+    assert 0 < fake_redis.ttl("wa:placed:trace-1") <= CONV_TTL
+
+
+def test_a_released_quote_can_be_claimed_again():
+    claim_decision("trace-1")
+    release_decision("trace-1")
+    assert claim_decision("trace-1") is True

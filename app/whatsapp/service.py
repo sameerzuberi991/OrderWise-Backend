@@ -7,21 +7,23 @@ session.py and Meta through sender.py. No FastAPI, no SQL and no Redis calls her
 import hashlib
 import hmac
 import logging
+import re
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.contracts import Intent, IntentItem, IntentType, Language
-from app.identity import normalise_phone
+from app.contracts import Decision, Intent, IntentItem, IntentType, Language
+from app.engine import decide
+from app.identity import normalise_phone, retailer_context
 from app.tasks.whatsapp_tasks import process_inbound
-from app.whatsapp import embeddings, llm, prompts, repository, session
-from app.whatsapp.menu import LATIN, URDU_SCRIPT, bare_number, menu_parse
+from app.whatsapp import embeddings, llm, prompts, replies, repository, session
+from app.whatsapp.menu import LATIN, URDU_SCRIPT, ascii_digits, bare_number, menu_parse
 from app.whatsapp.replies import NOT_REGISTERED, ask_text, follow_up_text
 from app.whatsapp.sender import send_message
-from app.whatsapp.types import (UNITS, Ask, ConversationState, InboundMessage, ProductMatch, Stage,
-                                StatusUpdate)
+from app.whatsapp.types import (UNITS, Ask, ConversationState, InboundMessage, PlacedLine, PlacedOrder, PriceFact,
+                                ProductMatch, ReplyFacts, Stage, StatusUpdate)
 
 log = logging.getLogger("orderwise.whatsapp")
 
@@ -35,6 +37,10 @@ MATCH_THRESHOLD = 0.90
 MATCH_MARGIN = 0.03
 
 SIGNATURE_PREFIX = "sha256="
+
+# A model-written reply longer than this is not sent; WhatsApp replies here are 2-3 sentences.
+MAX_REPLY_CHARS = 600
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 # Message types that get no reply: an emoji reaction, or a WhatsApp system notice.
 # Every other type that isn't text (voice note, photo, sticker ...) gets a follow-up question.
@@ -96,9 +102,10 @@ def accept_webhook(payload: dict) -> list[InboundMessage]:
 
 def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
     """Runs on the worker for each new message: find who is writing, understand the
-    message and match its products. Returns the settled Intent (products matched,
-    quantities in pieces), or None when it replied instead: a number that is not a
-    retailer, or a line that needs one question answered first (awaiting_clarify)."""
+    message, match its products and answer it (F1 steps 3-10). Returns the settled
+    Intent it answered (products matched, quantities in pieces), or None when it
+    replied without one: a number that is not a retailer, a message that isn't text,
+    or a line that needs one question answered first (awaiting_clarify)."""
     retailer = repository.retailer_for_phone(db, msg.from_phone)
     if retailer is None:
         send_message(msg.from_phone, text=NOT_REGISTERED)
@@ -117,12 +124,15 @@ def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
         state.stage, state.pending_intent, state.pending_ask = Stage.idle, None, None
     else:
         intent = understand(msg.text, state)
-    if state.language is None or intent.type not in (IntentType.confirm, IntentType.cancel):
-        state.language = intent.language  # a bare "haan" or "ok" doesn't switch the reply language
+        if state.stage is Stage.menu:
+            state.stage = Stage.idle  # the *1* on the menu counts for one message only
+    if state.language is None or (intent.type not in (IntentType.confirm, IntentType.cancel)
+                                  and _has_letters(msg.text)):
+        state.language = intent.language  # "haan", "ok" or a bare "1" doesn't switch the reply language
     if intent.type in ITEM_TYPES and intent.items:
         try:
             items = resolve_products(db, intent.items)
-            if intent.type is IntentType.order:
+            if intent.type in (IntentType.order, IntentType.reorder):
                 require_quantities(db, items)
             intent = intent.model_copy(update={"items": items})
         except NeedsAnswer as need:
@@ -133,10 +143,176 @@ def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
             log.info("message %s from retailer %s: asked %s about line %d", msg.wamid, retailer.id,
                      need.ask.kind, need.ask.item_index + 1)
             return None
+    reply = _respond(db, retailer, state, intent)
     session.save_session(msg.from_phone, state)
-    log.info("message %s from retailer %s: %s, %s, %d item(s)", msg.wamid, retailer.id,
-             intent.type.value, intent.language.value, len(intent.items))
+    if reply is not None:
+        send_message(msg.from_phone, text=reply)
+    log.info("message %s from retailer %s: %s, %s, %d item(s), now %s", msg.wamid, retailer.id,
+             intent.type.value, intent.language.value, len(intent.items), state.stage.value)
     return intent
+
+
+# ---------------------------------------------------------------- answering (Task 7)
+def _respond(db: Session, retailer, state: ConversationState, intent: Intent) -> Optional[str]:
+    """The reply to a settled Intent, with the conversation state moved on to match.
+    None means no reply: another worker is already placing this order."""
+    lang = replies.reply_language(state.language)
+    if intent.type is IntentType.confirm:
+        return _confirm(db, retailer, state)
+    if intent.type is IntentType.cancel:
+        state.stage, state.pending_decision = Stage.idle, None
+        return replies.CANCELLED[lang]
+    if intent.type is IntentType.reorder or (intent.type is IntentType.order and intent.items):
+        return _quote(db, retailer, state, intent)
+    if intent.type is IntentType.order:   # an order that named nothing: not understood
+        intent = intent.model_copy(update={"type": IntentType.other})
+    return _free_reply(db, retailer, state, intent)
+
+
+def _quote(db: Session, retailer, state: ConversationState, intent: Intent) -> str:
+    """F1 steps 6-8: the engine prices the order and the quote waits for "haan".
+    A reorder that names nothing repeats the lines of their last order."""
+    lang = replies.reply_language(state.language)
+    if not intent.items:
+        items = repository.last_order_items(db, retailer.id)
+        if not items:
+            return f"{replies.NO_LAST_ORDER[lang]} {replies.HOW_TO_ORDER[lang]}"
+        intent = intent.model_copy(update={"items": items})
+    decision = decide(intent, retailer_context(retailer, db), db)
+    if not decision.items:
+        return replies.NOTHING_PRICED[lang]
+    state.stage, state.pending_decision = Stage.awaiting_confirm, decision
+    return replies.render_reply(decision, lang)
+
+
+def _confirm(db: Session, retailer, state: ConversationState) -> Optional[str]:
+    """F1 step 10: "haan" turns the waiting quote into an order, and the reply says
+    how the order differs from the quote, if it does (stock, or a different price
+    while place_order still charges the list price)."""
+    lang = replies.reply_language(state.language)
+    decision = state.pending_decision
+    state.stage, state.pending_decision = Stage.idle, None
+    if decision is None or not decision.items:
+        return f"{replies.NOTHING_TO_CONFIRM[lang]} {replies.HOW_TO_ORDER[lang]}"
+    if not session.claim_decision(decision.trace_id):
+        log.info("quote %s is already being placed; this confirm gets no reply", decision.trace_id)
+        return None
+    try:
+        order_id, added, skipped = repository.create_order(db, retailer.id, decision)
+    except Exception:
+        session.release_decision(decision.trace_id)   # so the retailer's next "haan" can try again
+        raise
+    return replies.receipt_text(placed_order(decision, order_id, added, skipped), lang)
+
+
+def placed_order(decision: Decision, order_id: Optional[int], added: list[dict], skipped: list[dict]) -> PlacedOrder:
+    """What place_order did, line by line next to the quote."""
+    quoted: dict[int, tuple[int, Decimal]] = {}
+    for item in decision.items:   # place_order merges repeated products, so the quote is merged too
+        qty, price = quoted.get(item.product_id, (0, item.net_unit_price))
+        quoted[item.product_id] = (qty + int(item.qty), price)
+    lines = []
+    for line in added:
+        quoted_qty, quoted_price = quoted.get(line["product_id"], (line["requested"], line["unit_price"]))
+        lines.append(PlacedLine(name=line["name"], quoted_qty=quoted_qty, quoted_price=quoted_price,
+                                qty=line["quantity"], price=line["unit_price"]))
+    for line in skipped:
+        quoted_qty, quoted_price = quoted.get(line["product_id"], (0, Decimal(0)))
+        lines.append(PlacedLine(name=line["name"], quoted_qty=quoted_qty, quoted_price=quoted_price,
+                                reason=line["reason"]))
+    total = sum((Decimal(line.price) * line.qty for line in lines if line.price is not None), Decimal(0))
+    return PlacedOrder(order_id=order_id, total=total, lines=lines)
+
+
+def _free_reply(db: Session, retailer, state: ConversationState, intent: Intent) -> str:
+    """A greeting, khata or price question, haggling or a message not understood:
+    Groq writes a short reply from our own facts (decided 30 Nov 2026), checked by
+    reply_problem; the fixed text in replies.py goes out when Groq can't be used."""
+    kind, lang = intent.type, replies.reply_language(state.language)
+    facts = ReplyFacts(shop=retailer.name)
+    if kind is IntentType.khata_query:
+        facts.khata_balance = retailer_context(retailer, db).khata_balance
+    elif kind in (IntentType.price_query, IntentType.negotiate):
+        if intent.items:
+            facts.prices = _price_facts(db, _price_quote(db, retailer, intent))
+        elif kind is IntentType.negotiate and state.pending_decision is not None:
+            facts.prices = _price_facts(db, state.pending_decision)
+    reply = _model_reply(kind, lang, facts, intent.raw_text) or replies.fallback_reply(kind, facts, lang)
+    if kind in (IntentType.greeting, IntentType.other) and state.stage is Stage.idle:
+        state.stage = Stage.menu   # the reply offers *1* to repeat the last order
+    return reply
+
+
+def _price_quote(db: Session, retailer, intent: Intent) -> Decision:
+    """The engine's prices for the items asked about: priced as an order would be,
+    so offers count (decided 30 Nov 2026), but never kept or placed. A line with no
+    amount is priced for one piece."""
+    items = [item if item.qty is not None else item.model_copy(update={"qty": Decimal(1), "unit": "piece"})
+             for item in intent.items]
+    return decide(intent.model_copy(update={"type": IntentType.order, "items": items}),
+                  retailer_context(retailer, db), db)
+
+
+def _price_facts(db: Session, decision: Decision) -> list[PriceFact]:
+    products = repository.products_by_id(db, [item.product_id for item in decision.items])
+    facts = []
+    for item in decision.items:
+        pack = getattr(products.get(item.product_id), "pack_size", None)
+        asked = int(item.qty) if item.qty > 1 else None
+        facts.append(PriceFact(
+            product=item.name, per_piece=item.net_unit_price,
+            list_per_piece=item.unit_price if item.unit_price > item.net_unit_price else None,
+            pack_size=pack, per_carton=item.net_unit_price * pack if pack else None,
+            pieces=asked, total=item.line_total if asked else None))
+    return facts
+
+
+def _model_reply(kind: IntentType, lang: Language, facts: ReplyFacts, text: str) -> Optional[str]:
+    """Groq's reply, or None when Groq is unavailable or its reply fails the guard."""
+    user = prompts.reply_user_message(kind, lang, facts, text)
+    try:
+        reply = str(llm.complete_json(prompts.REPLY_SYSTEM, user, prompts.REPLY_SCHEMA, "reply")["reply"]).strip()
+    except (llm.LLMError, KeyError, TypeError, ValueError) as exc:
+        log.warning("reply model unavailable, sending the fixed reply: %s", exc)
+        return None
+    problem = reply_problem(reply, lang, prompts.REPLY_SYSTEM + user)
+    if problem:
+        log.warning("model reply rejected (%s), sending the fixed reply: %r", problem, reply)
+        return None
+    return reply
+
+
+def reply_problem(reply: str, language: Language, given: str) -> Optional[str]:
+    """Why a model-written reply must not be sent, or None when it may be. `given` is
+    everything the model was shown: every number in the reply must come from it."""
+    if not reply:
+        return "empty"
+    if len(reply) > MAX_REPLY_CHARS:
+        return "too long"
+    if re.search(r"https?://|www\.", reply, re.IGNORECASE):
+        return "a link"
+    unknown = _numbers(reply) - _numbers(given)
+    if unknown:
+        return f"numbers not in the facts: {sorted(unknown)}"
+    has_urdu = bool(URDU_SCRIPT.search(ascii_digits(reply)))   # Urdu digits are not Urdu words
+    if language is Language.ur and not has_urdu:
+        return "not in Urdu script"
+    if language is not Language.ur and has_urdu:
+        return "Urdu script in a Latin-letter reply"
+    return None
+
+
+def _numbers(text: str) -> set[str]:
+    """Each number in the text, written plainly: "Rs 18,720.00" and "۱۸۷۲۰" are both "18720"."""
+    found = set()
+    for raw in _NUMBER.findall(ascii_digits(text)):
+        value = Decimal(raw.replace(",", "")).normalize()
+        found.add(f"{value:f}")
+    return found
+
+
+def _has_letters(text: str) -> bool:
+    return bool(LATIN.search(text) or URDU_SCRIPT.search(text))
 
 
 # ---------------------------------------------------------------- products and units
@@ -239,7 +415,10 @@ def _apply_answer(state: ConversationState, text: str) -> Optional[Intent]:
 def understand(text: str, state: ConversationState) -> Intent:
     """The retailer's message as an Intent: Groq first, the rules in menu.py when
     Groq is unavailable, slower than the timeout, or answers something unusable.
-    "haan" / "nahi" count as confirm / cancel only while an order is waiting (G2)."""
+    "haan" / "nahi" count as confirm / cancel only while an order is waiting (G2),
+    and a bare 1 repeats the last order right after a reply that offered it."""
+    if state.stage is Stage.menu and bare_number(text) == 1:
+        return menu_parse(text, state)
     try:
         answer = llm.complete_json(prompts.INTENT_SYSTEM, prompts.intent_user_message(text, state.stage),
                                    prompts.INTENT_SCHEMA, "intent")

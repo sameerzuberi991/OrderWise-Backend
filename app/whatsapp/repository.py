@@ -2,14 +2,20 @@
 
 Queries only: no business rules, no FastAPI, no Redis.
 """
+import uuid
+from decimal import Decimal
+from typing import Optional
+
 import numpy as np
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.contracts import Decision, IntentItem
 # Phone -> retailer is shared with the web login, so it stays in app/identity.py
 # and is re-exported here rather than copied.
 from app.identity import retailer_for_phone  # noqa: F401
-from app.models import Product, ProductAlias
+from app.models import DecisionTrace, Product, ProductAlias
+from app.services.orders import load_orders, place_order
 from app.whatsapp import embeddings
 from app.whatsapp.types import ProductMatch
 
@@ -72,3 +78,36 @@ def save_alias_embeddings(db: Session, aliases: list[ProductAlias], vectors: lis
     for alias, vector in zip(aliases, vectors, strict=True):
         alias.embedding = vector
     db.commit()
+
+
+# ---------------------------------------------------------------- orders (Sameer's helpers, F1 step 10)
+def last_order_items(db: Session, retailer_id: int) -> list[IntentItem]:
+    """The lines of the retailer's latest order, in pieces ("wohi pichla order").
+    Empty when they have never ordered."""
+    last = next(iter(load_orders(db, retailer_id=retailer_id, limit=1)), None)
+    if last is None:
+        return []
+    return [IntentItem(product_id=item.product_id, qty=Decimal(item.quantity), unit="piece") for item in last.items]
+
+
+def create_order(db: Session, retailer_id: int, decision: Decision) -> tuple[Optional[int], list[dict], list[dict]]:
+    """The confirmed Decision as a pending WhatsApp order, through place_order, committed.
+    Linked to the decision's trace when the engine saved one. Returns (order id, or
+    None when nothing could be ordered; the lines added; the lines left out)."""
+    wanted = [(item.product_id, int(item.qty)) for item in decision.items]
+    order, added, skipped = place_order(db, retailer_id, wanted, source="whatsapp",
+                                        trace_id=_saved_trace(db, decision.trace_id))
+    if order is None:
+        db.rollback()
+        return None, added, skipped
+    db.commit()
+    return order.id, added, skipped
+
+
+def _saved_trace(db: Session, trace_id: str) -> Optional[uuid.UUID]:
+    """orders.trace_id references decision_traces, so only a trace that was saved is linked."""
+    try:
+        key = uuid.UUID(trace_id)
+    except (TypeError, ValueError):
+        return None
+    return key if db.get(DecisionTrace, key) is not None else None

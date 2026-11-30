@@ -106,6 +106,11 @@ def menu_parse(text: str, state: ConversationState) -> Intent:
     return intent(IntentType.other)
 
 
+def ascii_digits(text: str) -> str:
+    """Urdu and Arabic digits written as 0-9."""
+    return text.translate(_DIGITS)
+
+
 def bare_number(text: str) -> Optional[int]:
     """A reply that is only a whole number ("2", "#2", "۲"), else None."""
     match = re.fullmatch(r"\s*#?\s*(\d{1,4})\s*[.)]?\s*", text.translate(_DIGITS))

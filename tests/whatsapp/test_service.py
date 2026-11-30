@@ -11,11 +11,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.contracts import Intent, IntentItem, IntentType, Language
+from app.contracts import (Decision, DecisionAction, DecisionItem, Intent, IntentItem, IntentType, Language,
+                           RetailerContext)
 from app.whatsapp import llm, repository, sender, service
 from app.whatsapp.service import (MATCH_MARGIN, MATCH_THRESHOLD, NOT_REGISTERED, NeedsAnswer, accept_webhook,
                                   accepted_match, handle_inbound, normalise_units, parse_inbound, resolve_products,
                                   understand, verify_signature, verify_subscription)
+from app.whatsapp.service import placed_order, reply_problem
 from app.whatsapp.session import load_session, save_session
 from app.whatsapp.types import ConversationState, InboundMessage, ProductMatch, Stage, StatusUpdate
 from tests.whatsapp import payloads as p
@@ -166,14 +168,51 @@ SENT = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
 SHOP = SimpleNamespace(id=1, name="Al-Madina Store")
 
 
-def inbound(ts: datetime = SENT, sender_phone: str = p.RETAILER) -> InboundMessage:
-    return InboundMessage(wamid="wamid.IN1", from_phone=sender_phone, text="haan", ts=ts)
+def inbound(ts: datetime = SENT, sender_phone: str = p.RETAILER, text: str = "haan") -> InboundMessage:
+    return InboundMessage(wamid="wamid.IN1", from_phone=sender_phone, text=text, ts=ts)
+
+
+# Stand-in engine prices per piece; the products are SURF and SYRUP further down.
+PRICES = {20: Decimal(780), 11: Decimal(350)}
+NAMES = {20: "Surf Excel 1kg", 11: "Rose Syrup 800ml"}
+
+
+def priced(intent: Intent, discount: Decimal = Decimal(0)) -> Decision:
+    items = [DecisionItem(product_id=i.product_id, name=NAMES[i.product_id], qty=i.qty,
+                          unit_price=PRICES[i.product_id], net_unit_price=PRICES[i.product_id] - discount,
+                          line_total=(PRICES[i.product_id] - discount) * i.qty)
+             for i in intent.items if i.product_id in PRICES]
+    return Decision(action=DecisionAction.assist_order, items=items, price=sum(i.line_total for i in items),
+                    explanation="[fake] Priced at today's list price.", trace_id=f"trace-{len(items)}")
 
 
 @pytest.fixture()
 def known_shop(monkeypatch):
-    """The retailer lookup, stubbed: only p.RETAILER is a retailer."""
+    """Only p.RETAILER is a retailer. The engine, the khata and placing an order are
+    stood in for, and what they were given is recorded on the returned object."""
+    shop = SimpleNamespace(decided=[], placed=[], last_order=[], balance=Decimal("12500.00"),
+                           stock={20: 1000, 11: 1000})
     monkeypatch.setattr(repository, "retailer_for_phone", lambda db, phone: SHOP if phone == p.RETAILER else None)
+    monkeypatch.setattr(service, "retailer_context", lambda retailer, db: RetailerContext(
+        retailer_id=SHOP.id, phone=p.RETAILER, name=SHOP.name, area="Saddar", khata_balance=shop.balance))
+
+    def decide(intent, retailer, db):
+        shop.decided.append(intent)
+        return priced(intent)
+
+    def create_order(db, retailer_id, decision):
+        shop.placed.append(decision)
+        added = [{"product_id": i.product_id, "name": i.name, "quantity": min(int(i.qty), shop.stock[i.product_id]),
+                  "requested": int(i.qty), "unit_price": i.unit_price} for i in decision.items
+                 if shop.stock[i.product_id] > 0]
+        skipped = [{"product_id": i.product_id, "name": i.name, "reason": "out of stock"} for i in decision.items
+                   if shop.stock[i.product_id] <= 0]
+        return (101 if added else None), added, skipped
+
+    monkeypatch.setattr(service, "decide", decide)
+    monkeypatch.setattr(repository, "create_order", create_order)
+    monkeypatch.setattr(repository, "last_order_items", lambda db, retailer_id: shop.last_order)
+    return shop
 
 
 def test_an_unknown_number_is_told_it_is_not_registered_and_nothing_is_stored(known_shop, fake_redis):
@@ -182,10 +221,9 @@ def test_an_unknown_number_is_told_it_is_not_registered_and_nothing_is_stored(kn
     assert fake_redis.keys("wa:conv:*") == []
 
 
-def test_a_retailer_message_opens_the_24_hour_window_and_sends_nothing(known_shop):
+def test_a_retailer_message_opens_the_24_hour_window(known_shop):
     handle_inbound(None, inbound())
     assert load_session(p.RETAILER).last_inbound_at == SENT
-    assert sender.outbox == []
 
 
 def test_an_older_message_processed_late_does_not_move_the_window_back(known_shop):
@@ -196,7 +234,7 @@ def test_an_older_message_processed_late_does_not_move_the_window_back(known_sho
 
 def test_the_rest_of_the_conversation_is_kept(known_shop):
     save_session(p.RETAILER, ConversationState(stage=Stage.awaiting_confirm, language=Language.roman_ur))
-    handle_inbound(None, inbound())
+    handle_inbound(None, inbound(text="salam"))   # a greeting does not drop a waiting order
     state = load_session(p.RETAILER)
     assert (state.stage, state.language, state.last_inbound_at) == (Stage.awaiting_confirm, Language.roman_ur, SENT)
 
@@ -426,8 +464,8 @@ def test_a_number_answers_the_pack_size_question(known_shop, catalogue):
     assert settled.items == [line(24, "piece", "rose sharbat", product_id=SYRUP.id)]
     assert settled.raw_text == "2 carton rose sharbat chahiye"
     state = load_session(p.RETAILER)
-    assert (state.stage, state.pending_intent, state.pending_ask) == (Stage.idle, None, None)
-    assert len(sender.outbox) == 1
+    assert (state.stage, state.pending_intent, state.pending_ask) == (Stage.awaiting_confirm, None, None)
+    assert len(sender.outbox) == 2 and sender.outbox[-1]["text"].startswith("Aap ka order:")
 
 
 def test_a_number_picks_the_product_then_the_next_question_follows(known_shop, catalogue):
@@ -445,14 +483,19 @@ def test_anything_but_an_answer_is_read_as_a_new_message(known_shop, catalogue, 
     say("2 carton sharbat chahiye")
     say(reply, 2)
     state = load_session(p.RETAILER)
-    assert (state.stage, state.pending_ask) == (Stage.idle, None)
-    assert len(sender.outbox) == 1
+    assert (state.pending_intent, state.pending_ask) == (None, None)
+    assert len(sender.outbox) == 2 and sender.outbox[-1]["text"].startswith("Maaf kijiye, samajh nahi aaya.")
 
 
-def test_a_clear_order_comes_back_settled_with_nothing_asked(known_shop, catalogue):
+def test_a_clear_order_is_priced_and_waits_for_haan(known_shop, catalogue):
     catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
     assert say("2 carton surf chahiye").items == [line(24, "piece", "surf", product_id=SURF.id)]
-    assert sender.outbox == []
+    assert known_shop.decided[0].items == [line(24, "piece", "surf", product_id=SURF.id)]
+    assert [m["text"] for m in sender.outbox] == [
+        "Aap ka order:\n1. Surf Excel 1kg: 24 piece × Rs 780 = Rs 18,720\nTotal: *Rs 18,720*\n\n"
+        "Confirm karne ke liye *haan* likhein, cancel ke liye *nahi*."]
+    state = load_session(p.RETAILER)
+    assert state.stage is Stage.awaiting_confirm and state.pending_decision.price == Decimal(18720)
 
 
 # ---------------------------------------------------------------- an order with no quantity (decided 30 Nov)
@@ -488,13 +531,20 @@ def test_a_peti_without_a_number_is_asked_in_petis(known_shop, catalogue, monkey
     assert "Kitne peti chahiye" in sender.outbox[-1]["text"]
 
 
-@pytest.mark.parametrize("intent_type", ["price_query", "negotiate", "reorder"])
-def test_only_orders_need_a_quantity(known_shop, catalogue, monkeypatch, intent_type):
+@pytest.mark.parametrize("intent_type", ["price_query", "negotiate"])
+def test_price_questions_and_haggling_need_no_quantity(known_shop, catalogue, monkeypatch, intent_type):
     catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
     order_without_quantity(monkeypatch, "surf", intent_type=intent_type)
     settled = say("surf ka rate?")
     assert settled.items == [line(None, None, "surf", product_id=SURF.id)]
-    assert sender.outbox == []
+    assert "Surf Excel 1kg: Rs 780 fi piece, 12 piece ka carton Rs 9,360" in sender.outbox[-1]["text"]
+
+
+def test_a_reorder_naming_a_product_without_an_amount_is_asked_like_an_order(known_shop, catalogue, monkeypatch):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    order_without_quantity(monkeypatch, "surf", intent_type="reorder")
+    assert say("wohi surf dobara") is None
+    assert load_session(p.RETAILER).pending_ask.kind == "cartons"
 
 
 # ---------------------------------------------------------------- voice notes and photos (decided 30 Nov)
@@ -527,3 +577,242 @@ def test_a_photo_while_a_question_is_open_keeps_the_question(known_shop, catalog
 def test_an_unknown_number_sending_a_photo_is_told_it_is_not_registered(known_shop):
     handle_inbound(None, InboundMessage(wamid="wamid.P3", from_phone="923009999999", kind="image", text="", ts=SENT))
     assert [m["text"] for m in sender.outbox] == [NOT_REGISTERED]
+
+
+# ---------------------------------------------------------------- quote, "haan" and "nahi" (Task 7)
+def quote_waiting(catalogue, text="2 carton surf chahiye"):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    say(text)
+    assert load_session(p.RETAILER).stage is Stage.awaiting_confirm
+
+
+def test_haan_places_the_quoted_order_and_clears_it(known_shop, catalogue):
+    quote_waiting(catalogue)
+    say("haan", 2)
+    assert [d.price for d in known_shop.placed] == [Decimal(18720)]
+    assert sender.outbox[-1]["text"] == "✅ Order #101 confirm ho gaya. Total: *Rs 18,720*."
+    state = load_session(p.RETAILER)
+    assert (state.stage, state.pending_decision) == (Stage.idle, None)
+
+
+def test_two_haan_handled_at_the_same_time_place_one_order(known_shop, catalogue):
+    quote_waiting(catalogue)
+    waiting = load_session(p.RETAILER)
+    say("haan", 2)
+    save_session(p.RETAILER, waiting)   # the second worker read the session before the first saved it
+    say("haan", 3)
+    assert len(known_shop.placed) == 1
+    assert len(sender.outbox) == 2      # the quote and one receipt; the second "haan" gets no reply
+
+
+def test_when_placing_fails_the_next_haan_tries_again(known_shop, catalogue, monkeypatch):
+    quote_waiting(catalogue)
+    working = repository.create_order
+
+    def broken(*args):
+        raise RuntimeError("database down")
+    monkeypatch.setattr(repository, "create_order", broken)
+    with pytest.raises(RuntimeError):
+        say("haan", 2)
+    monkeypatch.setattr(repository, "create_order", working)
+    say("haan", 3)
+    assert len(known_shop.placed) == 1 and sender.outbox[-1]["text"].startswith("✅ Order #101")
+
+
+def test_the_receipt_says_what_stock_changed(known_shop, catalogue):
+    known_shop.stock[SURF.id] = 20
+    quote_waiting(catalogue)
+    say("haan", 2)
+    assert sender.outbox[-1]["text"] == ("✅ Order #101 confirm ho gaya. Total: *Rs 15,600*.\nQuote se tabdeeliyan:\n"
+                                         "• Surf Excel 1kg: 24 ki jagah 20 piece (stock mein itna hi hai)")
+
+
+def test_nothing_in_stock_means_no_order_and_says_why(known_shop, catalogue):
+    known_shop.stock[SURF.id] = 0
+    quote_waiting(catalogue)
+    say("haan", 2)
+    assert sender.outbox[-1]["text"] == "Maaf kijiye, order nahi ban saka:\n• Surf Excel 1kg: nahi lagaya (stock khatam)"
+
+
+def test_a_price_different_from_the_quote_is_pointed_out(known_shop, catalogue, monkeypatch):
+    monkeypatch.setattr(service, "decide", lambda intent, retailer, db: priced(intent, discount=Decimal(39)))
+    quote_waiting(catalogue)
+    assert "~Rs 780~ Rs 741" in sender.outbox[-1]["text"]   # the offer shows in the quote ...
+    say("haan", 2)                                         # ... but place_order still charges list price
+    assert "• Surf Excel 1kg: rate Rs 780 fi piece laga (Rs 741 bataya tha)" in sender.outbox[-1]["text"]
+
+
+def test_nahi_drops_the_quote(known_shop, catalogue):
+    quote_waiting(catalogue)
+    say("nahi", 2)
+    assert known_shop.placed == []
+    assert sender.outbox[-1]["text"] == "Theek hai, order cancel kar diya."
+    assert load_session(p.RETAILER).pending_decision is None
+
+
+def test_haan_with_no_quote_says_nothing_is_waiting(known_shop):
+    save_session(p.RETAILER, ConversationState(stage=Stage.awaiting_confirm, language=Language.en))
+    handle_inbound(None, inbound(text="yes"))
+    assert sender.outbox[-1]["text"].startswith("There is no order waiting to be confirmed. To order, type")
+
+
+def test_a_new_order_while_one_waits_replaces_the_quote(known_shop, catalogue):
+    quote_waiting(catalogue)
+    say("3 carton surf chahiye", 2)
+    assert load_session(p.RETAILER).pending_decision.price == Decimal(28080)
+
+
+def test_an_order_that_names_nothing_is_read_as_not_understood(known_shop, monkeypatch):
+    groq_says(monkeypatch, {"type": "order", "language": "en", "items": []})
+    handle_inbound(None, inbound(text="I want to order"))
+    assert known_shop.decided == []
+    assert sender.outbox[-1]["text"].startswith("Sorry, I didn't understand.")
+
+
+# ---------------------------------------------------------------- "wohi pichla order" and the *1* menu
+def test_a_reorder_quotes_the_last_order(known_shop):
+    known_shop.last_order = [IntentItem(product_id=SURF.id, qty=Decimal(24), unit="piece")]
+    handle_inbound(None, inbound(text="wohi pichla order bhej do"))
+    assert sender.outbox[-1]["text"].startswith("Aap ka order:\n1. Surf Excel 1kg: 24 piece × Rs 780")
+    assert load_session(p.RETAILER).stage is Stage.awaiting_confirm
+
+
+def test_a_reorder_with_no_past_order_says_how_to_order(known_shop):
+    handle_inbound(None, inbound(text="wohi pichla order bhej do"))
+    assert sender.outbox[-1]["text"] == ("Aap ka koi pichla order nahi hai. "
+                                         "Order ke liye items likhein, jaise: *2 carton surf excel*.")
+
+
+def test_1_after_the_menu_repeats_the_last_order_and_keeps_the_language(known_shop, monkeypatch):
+    known_shop.last_order = [IntentItem(product_id=SURF.id, qty=Decimal(24), unit="piece")]
+    groq_says(monkeypatch, {"type": "other", "language": "roman_ur", "items": []})   # Groq can't know what 1 means
+    handle_inbound(None, inbound(text="kya scene hai bhai"))   # not understood: the menu offers *1*
+    assert load_session(p.RETAILER).stage is Stage.menu
+    handle_inbound(None, inbound(text="1"))
+    state = load_session(p.RETAILER)
+    assert (state.stage, state.language) == (Stage.awaiting_confirm, Language.roman_ur)
+
+
+def test_1_without_the_menu_is_not_a_reorder(known_shop):
+    known_shop.last_order = [IntentItem(product_id=SURF.id, qty=Decimal(24), unit="piece")]
+    handle_inbound(None, inbound(text="1"))
+    assert known_shop.decided == []
+
+
+# ---------------------------------------------------------------- short replies: Groq with a guard, or fixed text
+def groq_says(monkeypatch, intent: dict, reply=None):
+    """Groq stubbed: the intent call answers `intent`; the reply call answers `reply`,
+    or fails when it is None. Returns the user messages the reply calls were sent."""
+    asked = []
+
+    def complete_json(system, user, schema, name):
+        if name == "intent":
+            return intent
+        asked.append(user)
+        if reply is None:
+            raise llm.LLMError("no reply model in this test")
+        return {"reply": reply}
+    monkeypatch.setattr(llm, "complete_json", complete_json)
+    return asked
+
+
+KHATA = {"type": "khata_query", "language": "roman_ur", "items": []}
+
+
+def test_a_khata_question_is_answered_from_the_balance(known_shop, monkeypatch):
+    asked = groq_says(monkeypatch, KHATA, reply="Al-Madina Store, aap ka khata baqaya Rs 12,500 hai.")
+    handle_inbound(None, inbound(text="mera khata batao"))
+    assert '"khata_balance": "Rs 12,500"' in asked[0]
+    assert sender.outbox[-1]["text"] == "Al-Madina Store, aap ka khata baqaya Rs 12,500 hai."
+
+
+def test_a_reply_with_an_invented_number_is_replaced_by_the_fixed_text(known_shop, monkeypatch, caplog):
+    groq_says(monkeypatch, KHATA, reply="Aap ka baqaya Rs 15,000 hai, 5 din mein ada karein.")
+    with caplog.at_level(logging.WARNING, logger="orderwise.whatsapp"):
+        handle_inbound(None, inbound(text="mera khata batao"))
+    assert sender.outbox[-1]["text"] == "Al-Madina Store, aap ka khata baqaya *Rs 12,500* hai."
+    assert "numbers not in the facts: ['15000', '5']" in caplog.text
+
+
+def test_a_reply_in_the_wrong_script_is_replaced(known_shop, monkeypatch):
+    groq_says(monkeypatch, {**KHATA, "language": "ur"}, reply="Aap ka baqaya Rs 12,500 hai.")
+    handle_inbound(None, inbound(text="میرا کھاتہ بتائیں"))
+    assert sender.outbox[-1]["text"] == "Al-Madina Store، آپ کا کھاتہ بقایا *Rs 12,500* ہے۔"
+
+
+def test_when_groq_is_down_the_khata_still_gets_the_fixed_reply(known_shop):
+    known_shop.balance = Decimal(0)
+    handle_inbound(None, inbound(text="mera khata batao"))   # Groq is off in tests
+    assert sender.outbox[-1]["text"] == "Al-Madina Store, aap ka khata clear hai, koi baqaya nahi."
+
+
+def test_a_greeting_offers_the_menu_and_its_1(known_shop, monkeypatch):
+    groq_says(monkeypatch, {"type": "greeting", "language": "en", "items": []},
+              reply="Hello Al-Madina Store! Type the items to order, or reply 1 to repeat your last order.")
+    handle_inbound(None, inbound(text="hello"))
+    assert sender.outbox[-1]["text"].startswith("Hello Al-Madina Store!")
+    assert load_session(p.RETAILER).stage is Stage.menu
+
+
+def test_a_price_question_is_quoted_by_the_engine_for_one_piece_and_never_kept(known_shop, catalogue, monkeypatch):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    groq_says(monkeypatch, {"type": "price_query", "language": "en",
+                            "items": [{"query": "surf", "qty": None, "unit": None}]})
+    handle_inbound(None, inbound(text="surf rate?"))
+    [quoted] = known_shop.decided
+    assert quoted.type is IntentType.order and quoted.items[0].qty == Decimal(1)
+    assert sender.outbox[-1]["text"] == "Today's rates:\nSurf Excel 1kg: Rs 780 a piece, Rs 9,360 for a carton of 12"
+    assert load_session(p.RETAILER).pending_decision is None
+
+
+def test_a_price_question_with_an_amount_gives_its_total(known_shop, catalogue, monkeypatch):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    groq_says(monkeypatch, {"type": "price_query", "language": "en",
+                            "items": [{"query": "surf", "qty": 2, "unit": "carton"}]})
+    handle_inbound(None, inbound(text="2 carton surf ka kitna banega?"))
+    assert sender.outbox[-1]["text"].endswith("Rs 9,360 for a carton of 12 (24 pcs: Rs 18,720)")
+
+
+def test_haggling_over_a_waiting_quote_uses_its_prices(known_shop, catalogue, monkeypatch):
+    quote_waiting(catalogue)
+    groq_says(monkeypatch, {"type": "negotiate", "language": "roman_ur", "items": []})
+    say("thora kam karo", 2)
+    assert sender.outbox[-1]["text"] == ("Maaf kijiye, abhi chat par rate kam nahi ho sakta.\n"
+                                         "Surf Excel 1kg: Rs 780 fi piece, 12 piece ka carton Rs 9,360 "
+                                         "(24 piece: Rs 18,720)")
+    assert load_session(p.RETAILER).stage is Stage.awaiting_confirm   # the quote still waits
+
+
+# ---------------------------------------------------------------- reply_problem (pure)
+GIVEN = 'Facts: {"shop": "Al-Madina Store", "khata_balance": "Rs 18,720.50"}, reply 1'
+
+
+@pytest.mark.parametrize("reply", ["Aap ka baqaya Rs 18,720.50 hai.", "Baqaya Rs 18720.5 hai, ya 1 likhein.",
+                                   "Baqaya ۱۸۷۲۰.۵ rupay hai."])
+def test_a_reply_using_only_the_given_numbers_passes(reply):
+    assert reply_problem(reply, Language.roman_ur, GIVEN) is None
+
+
+@pytest.mark.parametrize("reply, language, problem", [
+    ("", Language.en, "empty"),
+    ("x" * 601, Language.en, "too long"),
+    ("Pay at https://pay.example.com", Language.en, "a link"),
+    ("Order 2 cartons for Rs 18,000", Language.en, "numbers not in the facts: ['18000', '2']"),
+    ("Aap ka baqaya hai", Language.ur, "not in Urdu script"),
+    ("آپ کا بقایا ہے", Language.roman_ur, "Urdu script in a Latin-letter reply"),
+])
+def test_a_reply_is_rejected_with_the_reason(reply, language, problem):
+    assert reply_problem(reply, language, GIVEN) == problem
+
+
+# ---------------------------------------------------------------- placed_order (pure)
+def test_placed_order_lines_up_what_was_ordered_with_the_quote():
+    quote = priced(Intent(type=IntentType.order, raw_text="x", items=[
+        IntentItem(product_id=20, qty=Decimal(12)), IntentItem(product_id=20, qty=Decimal(12)),
+        IntentItem(product_id=11, qty=Decimal(6))]))
+    added = [{"product_id": 20, "name": "Surf Excel 1kg", "quantity": 20, "requested": 24, "unit_price": Decimal(780)}]
+    skipped = [{"product_id": 11, "name": "Rose Syrup 800ml", "reason": "out of stock"}]
+    placed = placed_order(quote, 7, added, skipped)
+    assert (placed.order_id, placed.total) == (7, Decimal(15600))
+    assert [(line.name, line.quoted_qty, line.qty, line.reason) for line in placed.lines] == [
+        ("Surf Excel 1kg", 24, 20, None), ("Rose Syrup 800ml", 6, 0, "out of stock")]
