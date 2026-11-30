@@ -6,7 +6,8 @@ on the NLU test set can be compared version by version.
 from app.contracts import IntentType, Language
 from app.whatsapp.types import UNITS, Stage
 
-INTENT_PROMPT_VERSION = "intent-v2"  # v2 (30 Nov): code-switched Latin-letter text is roman_ur
+INTENT_PROMPT_VERSION = "intent-v3"  # v2 (30 Nov): code-switched Latin-letter text is roman_ur
+#                                      v3 (30 Nov): product queries always in English letters
 
 INTENT_SYSTEM = """\
 You read WhatsApp messages that shopkeepers in Pakistan send to their wholesale \
@@ -30,7 +31,11 @@ Only when the stage is awaiting_confirm.
 
 items: one per product named, for order, reorder, price_query and negotiate; empty for every other type.
 - query: the product as the shopkeeper wrote it, without the quantity, the unit or filler words \
-("surf excel 1kg", "coke 1.5 litre"). Sizes and weights that are part of the product stay in the query.
+("surf excel 1kg", "coke 1.5 litre"). Sizes and weights that are part of the product stay in the query. \
+Always write it in English letters, because the distributor's products have English names: \
+a product written in Urdu script becomes its brand as spelt on the pack, or the English word \
+for a plain item (لپٹن چائے → "lipton tea", اولپرز دودھ → "olpers milk", چینی → "sugar"). \
+Never swap the product for a different one.
 - qty: how many, as a number, or null if no amount was given. Number words count: ek 1, do 2, \
 teen 3, char 4, panch 5, das 10, adha or aadha 0.5, dedh 1.5, dhai 2.5. Urdu digits count too.
 - unit: piece, dozen, peti or carton when the shopkeeper named one (darjan = dozen, petti = peti, \
