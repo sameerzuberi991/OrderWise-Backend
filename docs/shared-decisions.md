@@ -33,7 +33,7 @@ implements it in their module.
 | G6 | Khata balance in the engine’s context | `retailer_context(retailer, db)` fills `khata_balance`. | Sameer | Built |
 | G7 | List price or price after offers? | `DecisionItem.unit_price` = list price; `net_unit_price` = after offers, never below the floor; `line_total` = qty × net. `order_items.unit_price` stores the net price. | Faizan, Sameer | Built (format) |
 | G8 | Where did an order come from? | `orders.source` (`whatsapp` / `web`) and `orders.trace_id`. | Sameer | Built |
-| G9 | Opt-in and the 24-hour window | `retailers.whatsapp_opt_in_at` (set for the demo shops); `last_inbound_at` in the conversation state picks free text or a template. | Unaiza | Built (column, seed); session: To build |
+| G9 | Opt-in and the 24-hour window | `retailers.whatsapp_opt_in_at` (set for the demo shops); `last_inbound_at` in the conversation state picks free text or a template. | Unaiza | Built (column, seed; `last_inbound_at` recorded on every message); choosing text or template: To build |
 | G10 | Embeddings for product matching | Unaiza picks the embedding model (that fixes the vector size); then `product_aliases.embedding vector(N)`, every product’s own name added as an alias, matches accepted at ≥ 0.82, otherwise ask back. | Unaiza | To build (waits for the model choice) |
 | — | Web one-tap reorder | Places the order at today’s list price until the engine exists; then it goes through `decide()`, shows the priced Decision and is confirmed with its `trace_id`. | Faizan, Sameer | Built (first half) |
 | — | Route names | Keep the built names: `/me/...`, `/me/invoices`, `/inventory`, `/orders/{id}/fulfill`. The architecture map was updated to match (`docs/architecture-map.md`). | All | Agreed |
@@ -41,7 +41,7 @@ implements it in their module.
 | — | Reorder prediction | Median gap between orders (needs ≥ 3 orders); usual quantity = median; remind 2 days before the predicted date at 09:00 PKT. Croston as a later comparison. | Faizan | To build |
 | — | Explanation wording | A small, fast Claude model with a 3-second timeout, then the template; model and prompt version recorded in every trace. | Faizan | To build |
 | — | Meta setup | Submit `reorder_reminder` and `offer` templates in English and Urdu now; demo through the simulator until approved. | Unaiza | To do |
-| — | Intent model | Claude with structured output; Groq fallback; numbered menu if both fail. Timeout and a monthly spend limit agreed by the team. | Unaiza | To build |
+| — | Intent model | For now: Groq with structured output; the numbered menu when Groq fails or takes longer than 5 seconds. Changed 30 Nov 2026 from “Claude first, Groq fallback”: Claude can be put back in front of Groq later without changing the flow. Monthly spend limit agreed by the team. | Unaiza | To build |
 | — | NLU test set | About 150 labelled messages (Urdu script, Roman Urdu, English, mixed); the accuracy target agreed with the supervisor. | Unaiza | To build |
 | — | WaSender | Not supported in FastAPI: Meta Cloud API only. It stays in the old Node bot until that is deleted. | Unaiza | Agreed |
 
