@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     # --- LLM (intent extraction, explanations) ---
     anthropic_api_key: str = ""
     claude_model: str = "claude-opus-5-5"
+    groq_api_key: str = ""               # intent extraction (Unaiza); blank = numbered menu only
+    groq_model: str = "openai/gpt-oss-20b"
+    groq_reasoning_effort: str = "low"   # for reasoning models; blank = don't send it
+    groq_timeout_seconds: float = 5.0    # then the numbered menu takes over
 
     # --- WhatsApp Business Cloud API (Meta) ---
     whatsapp_token: str = ""

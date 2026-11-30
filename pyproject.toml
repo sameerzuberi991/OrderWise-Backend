@@ -20,6 +20,7 @@ dependencies = [
   "pillow>=10.4",
   "numpy>=1.26",
   "pytesseract>=0.3.10",
+  "groq>=1.0",
 ]
 
 [project.optional-dependencies]

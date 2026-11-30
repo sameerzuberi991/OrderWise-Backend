@@ -6,6 +6,7 @@ os.environ.update({
     "ENV": "test",
     "DATABASE_URL": "sqlite://",
     "CELERY_EAGER": "true",
+    "GROQ_API_KEY": "",  # never call Groq from tests, even with a key in .env
     "JWT_SECRET": "test-secret-test-secret-test-secret-0000",
     "UPLOAD_DIR": tempfile.mkdtemp(prefix="orderwise-uploads-"),
 })

@@ -16,23 +16,31 @@ WEB = {"fastapi", "starlette"}
 SQL = {"sqlalchemy", "psycopg"}
 REDIS = {"redis", "app.redis_client"}
 HTTP = {"httpx", "requests", "aiohttp", "urllib.request"}
+LLM = {"groq", "anthropic", "openai"}  # only llm.py talks to a model provider
+DATA = {"app.db", "app.models", "app.whatsapp.repository", "app.whatsapp.session", "app.whatsapp.sender",
+        "app.whatsapp.llm"}
 
 # Every WhatsApp file and what it must not import. A rule also covers what is
 # inside it: "sqlalchemy" catches "sqlalchemy.select" and "sqlalchemy.orm.Session".
 FORBIDDEN = {
-    "app/routers/whatsapp.py": SQL | REDIS | HTTP | {"app.db", "app.whatsapp.repository",
-                                                     "app.whatsapp.session", "app.whatsapp.sender"},
-    "app/whatsapp/__init__.py": WEB | SQL | REDIS | HTTP,
-    "app/whatsapp/service.py": WEB | SQL | REDIS | HTTP | {"app.db", "app.routers"},
-    "app/whatsapp/repository.py": WEB | REDIS | HTTP | {"app.whatsapp.service", "app.routers"},
-    "app/whatsapp/session.py": WEB | SQL | HTTP | {"app.db", "app.whatsapp.service",
-                                                   "app.whatsapp.repository", "app.routers"},
-    "app/whatsapp/sender.py": WEB | SQL | REDIS | {"app.db", "app.whatsapp.service", "app.routers"},
-    "app/whatsapp/types.py": WEB | SQL | REDIS | HTTP | {"app.db", "app.models", "app.whatsapp", "app.routers"},
+    "app/routers/whatsapp.py": SQL | REDIS | HTTP | LLM | DATA,
+    "app/whatsapp/__init__.py": WEB | SQL | REDIS | HTTP | LLM,
+    "app/whatsapp/service.py": WEB | SQL | REDIS | HTTP | LLM | {"app.db", "app.routers"},
+    "app/whatsapp/menu.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.whatsapp.service", "app.routers"},
+    "app/whatsapp/prompts.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.whatsapp.service",
+                                                                        "app.whatsapp.menu", "app.routers"},
+    "app/whatsapp/repository.py": WEB | REDIS | HTTP | LLM | {"app.whatsapp.service", "app.routers"},
+    "app/whatsapp/session.py": WEB | SQL | HTTP | LLM | {"app.db", "app.whatsapp.service",
+                                                         "app.whatsapp.repository", "app.routers"},
+    "app/whatsapp/sender.py": WEB | SQL | REDIS | LLM | {"app.db", "app.whatsapp.service", "app.routers"},
+    "app/whatsapp/llm.py": WEB | SQL | REDIS | HTTP | (DATA - {"app.whatsapp.llm"}) | {"app.whatsapp.service",
+                                                                                       "app.routers"},
+    "app/whatsapp/types.py": WEB | SQL | REDIS | HTTP | LLM | {"app.db", "app.models", "app.whatsapp",
+                                                               "app.routers"},
     # Tasks only hand over to one service function, so no data access of their own.
-    "app/tasks/whatsapp_tasks.py": WEB | SQL | REDIS | HTTP | {"app.routers", "app.identity", "app.models",
-                                                               "app.whatsapp.repository", "app.whatsapp.session",
-                                                               "app.whatsapp.sender"},
+    # The task opens the database session (app.db) and hands it to one service function.
+    "app/tasks/whatsapp_tasks.py": WEB | SQL | REDIS | HTTP | LLM | (DATA - {"app.db"}) | {"app.routers",
+                                                                                          "app.identity"},
 }
 # Exceptions. The service may name the Session type on a `db` parameter; the
 # queries themselves live in repository.py.

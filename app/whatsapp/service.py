@@ -12,13 +12,18 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.contracts import Intent, IntentItem, IntentType, Language
 from app.identity import normalise_phone
 from app.tasks.whatsapp_tasks import process_inbound
-from app.whatsapp import repository, session
+from app.whatsapp import llm, prompts, repository, session
+from app.whatsapp.menu import LATIN, URDU_SCRIPT, menu_parse
 from app.whatsapp.sender import send_message
-from app.whatsapp.types import InboundMessage, StatusUpdate
+from app.whatsapp.types import UNITS, ConversationState, InboundMessage, Stage, StatusUpdate
 
 log = logging.getLogger("orderwise.whatsapp")
+
+# Intent types whose message names products; every other type has no items.
+ITEM_TYPES = {IntentType.order, IntentType.reorder, IntentType.price_query, IntentType.negotiate}
 
 SIGNATURE_PREFIX = "sha256="
 
@@ -90,8 +95,52 @@ def handle_inbound(db: Session, msg: InboundMessage) -> None:
     state = session.load_session(msg.from_phone)
     if state.last_inbound_at is None or msg.ts > state.last_inbound_at:
         state.last_inbound_at = msg.ts  # opens the 24-hour free-text window (G9)
+    intent = understand(msg.text, state)
+    if state.language is None or intent.type not in (IntentType.confirm, IntentType.cancel):
+        state.language = intent.language  # a bare "haan" or "ok" doesn't switch the reply language
     session.save_session(msg.from_phone, state)
-    log.info("message %s from retailer %s recorded", msg.wamid, retailer.id)
+    log.info("message %s from retailer %s: %s, %s, %d item(s)", msg.wamid, retailer.id,
+             intent.type.value, intent.language.value, len(intent.items))
+
+
+# ---------------------------------------------------------------- understanding a message
+def understand(text: str, state: ConversationState) -> Intent:
+    """The retailer's message as an Intent: Groq first, the rules in menu.py when
+    Groq is unavailable, slower than the timeout, or answers something unusable.
+    "haan" / "nahi" count as confirm / cancel only while an order is waiting (G2)."""
+    try:
+        answer = llm.complete_json(prompts.INTENT_SYSTEM, prompts.intent_user_message(text, state.stage),
+                                   prompts.INTENT_SCHEMA, "intent")
+        intent = _intent_from_model(answer, text)
+    except (llm.LLMError, KeyError, TypeError, ValueError) as exc:  # pydantic's ValidationError is a ValueError
+        log.warning("intent model unavailable, using the rules fallback: %s", exc)
+        intent = menu_parse(text, state)
+    if intent.type in (IntentType.confirm, IntentType.cancel) and state.stage is not Stage.awaiting_confirm:
+        intent = intent.model_copy(update={"type": IntentType.other})
+    return intent
+
+
+def _intent_from_model(answer: dict, text: str) -> Intent:
+    kind = IntentType(answer["type"])
+    items = []
+    if kind in ITEM_TYPES:
+        for raw in answer["items"]:
+            query, qty, unit = (raw.get("query") or "").strip(), raw.get("qty"), raw.get("unit")
+            if query:
+                items.append(IntentItem(query=query, qty=qty if qty is not None and qty > 0 else None,
+                                        unit=unit if unit in UNITS else None))
+    return Intent(type=kind, items=items, language=_match_script(Language(answer["language"]), text), raw_text=text)
+
+
+def _match_script(language: Language, text: str) -> Language:
+    """The script is certain even when the model's label is not: text only in Urdu
+    script is `ur`, and text with no Urdu script is never `ur`."""
+    has_urdu, has_latin = bool(URDU_SCRIPT.search(text)), bool(LATIN.search(text))
+    if has_urdu and not has_latin:
+        return Language.ur
+    if language is Language.ur and not has_urdu:
+        return Language.roman_ur
+    return language
 
 
 def _queue(msg: InboundMessage) -> None:

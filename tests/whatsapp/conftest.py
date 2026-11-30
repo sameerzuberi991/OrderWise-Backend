@@ -5,7 +5,16 @@ from types import SimpleNamespace
 import fakeredis
 import pytest
 
-from app.whatsapp import sender, service, session
+from app.whatsapp import llm, sender, service, session
+
+
+@pytest.fixture(autouse=True)
+def no_groq(monkeypatch):
+    """No test reaches Groq: understand() falls back to the rules unless a test
+    stubs llm.complete_json itself."""
+    def refuse():
+        raise llm.LLMError("Groq is not called from tests")
+    monkeypatch.setattr(llm, "get_client", refuse)
 
 
 @pytest.fixture(autouse=True)

@@ -11,6 +11,9 @@ from pydantic import BaseModel
 
 from app.contracts import Decision, Language
 
+# The units an order line can name (decision G3). Converted to pieces before the engine.
+UNITS = ("piece", "dozen", "peti", "carton")
+
 
 class InboundMessage(BaseModel):
     """One text message from a retailer, parsed from Meta's webhook."""

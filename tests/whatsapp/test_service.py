@@ -1,17 +1,19 @@
 """Unit tests for app.whatsapp.service. No database or network: the retailer lookup
-is stubbed, Redis is the in-memory one from conftest.py, and everything else is pure."""
+and Groq are stubbed, Redis is the in-memory one from conftest.py, and everything
+else is pure."""
 import hashlib
 import hmac
 import json
 import logging
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
-from app.contracts import Language
-from app.whatsapp import repository, sender, service
-from app.whatsapp.service import (NOT_REGISTERED, accept_webhook, handle_inbound, parse_inbound,
+from app.contracts import Intent, IntentItem, IntentType, Language
+from app.whatsapp import llm, repository, sender, service
+from app.whatsapp.service import (NOT_REGISTERED, accept_webhook, handle_inbound, parse_inbound, understand,
                                   verify_signature, verify_subscription)
 from app.whatsapp.session import load_session, save_session
 from app.whatsapp.types import ConversationState, InboundMessage, Stage, StatusUpdate
@@ -189,3 +191,80 @@ def test_the_rest_of_the_conversation_is_kept(known_shop):
     handle_inbound(None, inbound())
     state = load_session(p.RETAILER)
     assert (state.stage, state.language, state.last_inbound_at) == (Stage.awaiting_confirm, Language.roman_ur, SENT)
+
+
+def test_the_conversation_remembers_the_language_of_the_last_real_message(known_shop):
+    handle_inbound(None, inbound())   # Groq is off in tests, so the rules read "haan" as Roman Urdu
+    assert load_session(p.RETAILER).language is Language.roman_ur
+
+
+def test_a_bare_yes_does_not_switch_the_reply_language(known_shop):
+    save_session(p.RETAILER, ConversationState(stage=Stage.awaiting_confirm, language=Language.ur))
+    handle_inbound(None, inbound())   # "haan": a confirm, in Roman Urdu
+    assert load_session(p.RETAILER).language is Language.ur
+
+
+# ---------------------------------------------------------------- understand (Groq stubbed)
+def model_answers(monkeypatch, answer):
+    """Stand in for Groq: complete_json returns `answer` (or raises it). Returns the user messages sent."""
+    sent = []
+
+    def complete_json(system, user, schema, name):
+        sent.append(user)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(llm, "complete_json", complete_json)
+    return sent
+
+
+def test_the_models_answer_becomes_an_intent_with_the_raw_text(monkeypatch):
+    model_answers(monkeypatch, {"type": "order", "language": "roman_ur",
+                                "items": [{"query": " surf excel 1kg ", "qty": 2, "unit": "carton"}]})
+    text = "Bhai 2 carton surf excel 1kg chahiye"
+    assert understand(text, ConversationState()) == Intent(
+        type=IntentType.order, language=Language.roman_ur, raw_text=text,
+        items=[IntentItem(query="surf excel 1kg", qty=Decimal(2), unit="carton")])
+
+
+def test_items_are_dropped_for_types_that_name_no_products(monkeypatch):
+    model_answers(monkeypatch, {"type": "greeting", "language": "roman_ur",
+                                "items": [{"query": "surf", "qty": 1, "unit": None}]})
+    assert understand("salam", ConversationState()).items == []
+
+
+def test_a_zero_qty_and_an_unknown_unit_are_cleared_and_empty_queries_dropped(monkeypatch):
+    model_answers(monkeypatch, {"type": "order", "language": "en", "items": [
+        {"query": "surf", "qty": 0, "unit": "box"}, {"query": "  ", "qty": 2, "unit": "carton"}]})
+    [item] = understand("surf", ConversationState()).items
+    assert (item.query, item.qty, item.unit) == ("surf", None, None)
+
+
+def test_the_script_overrules_a_wrong_language_label(monkeypatch):
+    model_answers(monkeypatch, {"type": "khata_query", "language": "ur", "items": []})
+    assert understand("mera khata kitna hai?", ConversationState()).language is Language.roman_ur
+    model_answers(monkeypatch, {"type": "khata_query", "language": "roman_ur", "items": []})
+    assert understand("میرا کھاتہ", ConversationState()).language is Language.ur
+
+
+def test_confirm_counts_only_while_an_order_is_waiting_and_the_model_is_told_the_stage(monkeypatch):
+    sent = model_answers(monkeypatch, {"type": "confirm", "language": "roman_ur", "items": []})
+    assert understand("haan", ConversationState(stage=Stage.awaiting_confirm)).type is IntentType.confirm
+    assert understand("haan", ConversationState()).type is IntentType.other
+    assert "awaiting_confirm" in sent[0] and "idle" in sent[1]
+
+
+def test_when_groq_fails_the_rules_answer(monkeypatch):
+    model_answers(monkeypatch, llm.LLMError("timed out"))
+    intent = understand("2 carton surf excel", ConversationState())
+    assert intent.type is IntentType.order and intent.items[0].query == "surf excel"
+
+
+@pytest.mark.parametrize("answer", [
+    {"type": "buy", "language": "en", "items": []},        # not an intent type
+    {"language": "en", "items": []},                       # no type at all
+    {"type": "order", "language": "en", "items": [{"query": "surf", "qty": "two", "unit": None}]},
+])
+def test_an_unusable_answer_also_falls_back_to_the_rules(monkeypatch, answer):
+    model_answers(monkeypatch, answer)
+    assert understand("2 carton surf excel", ConversationState()).type is IntentType.order
