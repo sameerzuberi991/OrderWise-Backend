@@ -13,8 +13,9 @@ from fastapi.testclient import TestClient
 from app.config import Settings, get_settings
 from app.main import app
 from app.whatsapp import sender
-from app.whatsapp.service import NOT_REGISTERED
+from app.whatsapp.service import NOT_REGISTERED, refresh_aliases
 from app.whatsapp.session import load_session
+from app.whatsapp.types import Stage
 from tests.whatsapp import payloads as p
 
 SECRET = "test-app-secret"
@@ -118,8 +119,33 @@ def test_end_to_end_an_unknown_number_is_told_it_is_not_registered(webhook, db):
     assert [(m["to"], m["text"]) for m in sender.outbox] == [("923009999999", NOT_REGISTERED)]
 
 
-def test_end_to_end_a_retailer_message_is_recorded_in_their_session(webhook, db):
-    body = json.dumps(p.webhook(messages=[p.text("Bhai 2 carton surf", wamid="wamid.E2")])).encode()
-    assert post_signed(webhook, body).status_code == 200
-    assert load_session(p.RETAILER).last_inbound_at == datetime.fromtimestamp(int(p.SENT_AT), tz=timezone.utc)
-    assert sender.outbox == []
+@pytest.fixture()
+def catalogue(db):
+    """The seeded products with every alias embedded (the stand-in model from conftest.py)."""
+    refresh_aliases(db)
+    return db
+
+
+def say(client, text: str, wamid: str):
+    body = json.dumps(p.webhook(messages=[p.text(text, wamid=wamid)])).encode()
+    assert post_signed(client, body).status_code == 200
+
+
+def test_end_to_end_a_clear_order_is_matched_with_nothing_to_ask(webhook, catalogue):
+    say(webhook, "Bhai 2 carton surf chahiye", "wamid.E2")   # "surf" is an alias; 12 per carton
+    state = load_session(p.RETAILER)
+    assert state.last_inbound_at == datetime.fromtimestamp(int(p.SENT_AT), tz=timezone.utc)
+    assert (state.stage, state.pending_ask, sender.outbox) == (Stage.idle, None, [])
+
+
+def test_end_to_end_a_carton_of_unknown_size_is_asked_about_and_the_answer_settles_it(webhook, catalogue):
+    say(webhook, "2 carton rose syrup 800ml chahiye", "wamid.E3")   # Rose Syrup has no pack size
+    [question] = sender.outbox
+    assert question["text"] == "Rose Syrup 800ml ke ek carton mein kitne piece hain? Sirf number likh dein."
+    state = load_session(p.RETAILER)
+    assert state.stage is Stage.awaiting_clarify and state.pending_ask.kind == "pack_size"
+
+    say(webhook, "12", "wamid.E4")
+    state = load_session(p.RETAILER)
+    assert (state.stage, state.pending_intent, state.pending_ask) == (Stage.idle, None, None)
+    assert len(sender.outbox) == 1   # settled: nothing more to ask

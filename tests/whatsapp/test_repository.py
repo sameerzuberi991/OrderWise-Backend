@@ -58,3 +58,9 @@ def test_inactive_products_are_never_matched(embedded):
     surf.active = False
     embedded.commit()
     assert surf.id not in {m.product_id for m in repository.match_product(embedded, "sarf", k=5)}
+
+
+def test_products_are_fetched_by_id(db):
+    surf = db.scalar(select(Product).where(Product.sku == "SE-DTG-1KG"))
+    assert repository.products_by_id(db, [surf.id]) == {surf.id: surf}
+    assert repository.products_by_id(db, []) == {}

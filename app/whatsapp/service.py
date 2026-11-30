@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import logging
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -16,14 +17,22 @@ from app.contracts import Intent, IntentItem, IntentType, Language
 from app.identity import normalise_phone
 from app.tasks.whatsapp_tasks import process_inbound
 from app.whatsapp import embeddings, llm, prompts, repository, session
-from app.whatsapp.menu import LATIN, URDU_SCRIPT, menu_parse
+from app.whatsapp.menu import LATIN, URDU_SCRIPT, bare_number, menu_parse
+from app.whatsapp.replies import ask_text
 from app.whatsapp.sender import send_message
-from app.whatsapp.types import UNITS, ConversationState, InboundMessage, Stage, StatusUpdate
+from app.whatsapp.types import (UNITS, Ask, ConversationState, InboundMessage, ProductMatch, Stage,
+                                StatusUpdate)
 
 log = logging.getLogger("orderwise.whatsapp")
 
 # Intent types whose message names products; every other type has no items.
 ITEM_TYPES = {IntentType.order, IntentType.reorder, IntentType.price_query, IntentType.negotiate}
+
+# Product matching (G10, decided 30 Nov 2026 after calibrating intfloat/multilingual-e5-small):
+# take the best match only when it scores at least MATCH_THRESHOLD and beats the
+# runner-up by MATCH_MARGIN; otherwise ask which product they meant.
+MATCH_THRESHOLD = 0.90
+MATCH_MARGIN = 0.03
 
 SIGNATURE_PREFIX = "sha256="
 
@@ -84,23 +93,138 @@ def accept_webhook(payload: dict) -> list[InboundMessage]:
     return queued
 
 
-def handle_inbound(db: Session, msg: InboundMessage) -> None:
-    """Runs on the worker for each new message: find who is writing and record the
-    message in their conversation. A number that is not a retailer gets a short
-    reply and nothing else happens."""
+def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
+    """Runs on the worker for each new message: find who is writing, understand the
+    message and match its products. Returns the settled Intent (products matched,
+    quantities in pieces), or None when it replied instead: a number that is not a
+    retailer, or a line that needs one question answered first (awaiting_clarify)."""
     retailer = repository.retailer_for_phone(db, msg.from_phone)
     if retailer is None:
         send_message(msg.from_phone, text=NOT_REGISTERED)
-        return
+        return None
     state = session.load_session(msg.from_phone)
     if state.last_inbound_at is None or msg.ts > state.last_inbound_at:
         state.last_inbound_at = msg.ts  # opens the 24-hour free-text window (G9)
-    intent = understand(msg.text, state)
+    if state.stage is Stage.awaiting_clarify:
+        # A bare number answers the question; anything else is read as a new message.
+        intent = _apply_answer(state, msg.text) or understand(msg.text, state)
+        state.stage, state.pending_intent, state.pending_ask = Stage.idle, None, None
+    else:
+        intent = understand(msg.text, state)
     if state.language is None or intent.type not in (IntentType.confirm, IntentType.cancel):
         state.language = intent.language  # a bare "haan" or "ok" doesn't switch the reply language
+    if intent.type in ITEM_TYPES and intent.items:
+        try:
+            items = resolve_products(db, intent.items)
+            if intent.type is IntentType.order:
+                require_quantities(db, items)
+            intent = intent.model_copy(update={"items": items})
+        except NeedsAnswer as need:
+            state.stage, state.pending_intent, state.pending_ask = (
+                Stage.awaiting_clarify, intent.model_copy(update={"items": need.items}), need.ask)
+            session.save_session(msg.from_phone, state)
+            send_message(msg.from_phone, text=ask_text(need.ask, state.language))
+            log.info("message %s from retailer %s: asked %s about line %d", msg.wamid, retailer.id,
+                     need.ask.kind, need.ask.item_index + 1)
+            return None
     session.save_session(msg.from_phone, state)
     log.info("message %s from retailer %s: %s, %s, %d item(s)", msg.wamid, retailer.id,
              intent.type.value, intent.language.value, len(intent.items))
+    return intent
+
+
+# ---------------------------------------------------------------- products and units
+class NeedsAnswer(Exception):
+    """resolve_products could not settle a line: `ask` is the question for the
+    retailer, `items` the lines as far as they were resolved."""
+    def __init__(self, ask: Ask, items: list[IntentItem]):
+        super().__init__(ask.kind)
+        self.ask, self.items = ask, items
+
+
+def resolve_products(db: Session, items: list[IntentItem]) -> list[IntentItem]:
+    """Each line matched to a product (G10) and its quantity in whole pieces (G3).
+    Lines with a product_id already keep it. Raises NeedsAnswer for the first line
+    that needs the retailer: which product, the pieces in their carton, or how many."""
+    resolved = list(items)
+    known = repository.products_by_id(db, [item.product_id for item in items if item.product_id])
+    for index, item in enumerate(items):
+        product = known.get(item.product_id)
+        if product is None:
+            matches = repository.match_product(db, item.query or "", k=3)
+            best = accepted_match(matches)
+            if best is None:
+                raise NeedsAnswer(Ask(kind="which_product", item_index=index, query=item.query or "",
+                                      options=matches), resolved)
+            product = repository.products_by_id(db, [best.product_id])[best.product_id]
+            item = resolved[index] = item.model_copy(update={"product_id": product.id})
+        converted = normalise_units(item, product.pack_size)
+        if converted is None:
+            kind = "pack_size" if item.unit in ("carton", "peti") and not product.pack_size else "pieces"
+            raise NeedsAnswer(Ask(kind=kind, item_index=index, query=item.query or product.name,
+                                  product_name=product.name, unit=item.unit), resolved)
+        resolved[index] = converted
+    return resolved
+
+
+def require_quantities(db: Session, items: list[IntentItem]) -> None:
+    """An order line with no quantity is asked about in cartons, stating the carton
+    size when it is known (decided 30 Nov 2026). An unknown carton size is asked
+    next, once the number of cartons is in. Raises NeedsAnswer for the first such line."""
+    for index, item in enumerate(items):
+        if item.qty is None:
+            product = repository.products_by_id(db, [item.product_id])[item.product_id]
+            raise NeedsAnswer(Ask(kind="cartons", item_index=index, query=item.query or product.name,
+                                  product_name=product.name, pack_size=product.pack_size,
+                                  unit=item.unit if item.unit in ("carton", "peti") else "carton"), items)
+
+
+def normalise_units(item: IntentItem, pack_size: Optional[int]) -> Optional[IntentItem]:
+    """`item` with its quantity in whole pieces and unit "piece" (G3), or None when
+    that can't be worked out: a carton or peti of unknown size, or part of a piece.
+    A line with no quantity comes back unchanged."""
+    if item.qty is None:
+        return item
+    if item.unit in ("carton", "peti"):
+        per_unit = pack_size
+    else:
+        per_unit = 12 if item.unit == "dozen" else 1
+    if not per_unit:
+        return None
+    pieces = item.qty * per_unit
+    if pieces <= 0 or pieces != pieces.to_integral_value():
+        return None
+    return item.model_copy(update={"qty": pieces.to_integral_value(), "unit": "piece"})
+
+
+def accepted_match(matches: list[ProductMatch]) -> Optional[ProductMatch]:
+    """The best match when it is good enough to take without asking, else None."""
+    if not matches or matches[0].score < MATCH_THRESHOLD:
+        return None
+    if len(matches) > 1 and matches[0].score - matches[1].score < MATCH_MARGIN:
+        return None
+    return matches[0]
+
+
+def _apply_answer(state: ConversationState, text: str) -> Optional[Intent]:
+    """The pending Intent with the retailer's numbered answer filled in, or None when
+    the message isn't an answer to the question asked."""
+    number, ask, pending = bare_number(text), state.pending_ask, state.pending_intent
+    if number is None or number < 1 or ask is None or pending is None or ask.item_index >= len(pending.items):
+        return None
+    items = list(pending.items)
+    item = items[ask.item_index]
+    if ask.kind == "which_product":
+        if number > len(ask.options):
+            return None
+        items[ask.item_index] = item.model_copy(update={"product_id": ask.options[number - 1].product_id})
+    elif ask.kind == "pack_size":
+        items[ask.item_index] = item.model_copy(update={"qty": item.qty * number, "unit": "piece"})
+    elif ask.kind == "cartons":   # converted to pieces when the lines are resolved again
+        items[ask.item_index] = item.model_copy(update={"qty": Decimal(number), "unit": ask.unit})
+    else:
+        items[ask.item_index] = item.model_copy(update={"qty": Decimal(number), "unit": "piece"})
+    return pending.model_copy(update={"items": items})
 
 
 # ---------------------------------------------------------------- understanding a message

@@ -2,8 +2,8 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from app.contracts import Decision, DecisionItem, Language
-from app.whatsapp.types import ConversationState, Stage
+from app.contracts import Decision, DecisionItem, Intent, IntentItem, IntentType, Language
+from app.whatsapp.types import Ask, ConversationState, ProductMatch, Stage
 
 
 def test_a_new_conversation_starts_idle_and_empty():
@@ -30,3 +30,13 @@ def test_a_pending_decision_survives_the_trip_through_json_with_exact_money():
     assert back == state
     assert back.pending_decision.items[0].net_unit_price == Decimal("614.40")
     assert isinstance(back.pending_decision.price, Decimal)
+
+
+def test_a_pending_question_survives_the_trip_through_json():
+    state = ConversationState(
+        stage=Stage.awaiting_clarify,
+        pending_intent=Intent(type=IntentType.order, language=Language.roman_ur, raw_text="2 carton surf",
+                              items=[IntentItem(query="surf", qty=Decimal(2), unit="carton")]),
+        pending_ask=Ask(kind="which_product", item_index=0, query="surf",
+                        options=[ProductMatch(product_id=20, name="Surf Excel 1kg", score=0.88)]))
+    assert ConversationState.model_validate_json(state.model_dump_json()) == state

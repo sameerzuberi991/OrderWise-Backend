@@ -5,11 +5,11 @@ formats (Intent, Decision, Template, SendResult) stay in app/contracts.py.
 """
 from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app.contracts import Decision, Language
+from app.contracts import Decision, Intent, Language
 
 # The units an order line can name (decision G3). Converted to pieces before the engine.
 UNITS = ("piece", "dozen", "peti", "carton")
@@ -39,6 +39,18 @@ class ProductMatch(BaseModel):
     score: float  # cosine similarity of its closest name or alias; 1 = the same text
 
 
+class Ask(BaseModel):
+    """The one question the agent is waiting on for an order line (stage awaiting_clarify).
+    The retailer answers with a number."""
+    kind: Literal["which_product", "pack_size", "pieces", "cartons"]
+    item_index: int                     # which line of the pending Intent it is about
+    query: str                          # what the retailer typed for that line
+    options: list[ProductMatch] = Field(default_factory=list)  # which_product: offered, numbered from 1
+    product_name: Optional[str] = None  # pack_size / pieces / cartons: the matched product
+    unit: Optional[str] = None          # pack_size / cartons: carton or peti
+    pack_size: Optional[int] = None     # cartons: pieces per carton, stated in the question when known
+
+
 class Stage(str, Enum):
     idle = "idle"
     awaiting_confirm = "awaiting_confirm"   # a priced Decision waits for "haan" / "nahi" (G2)
@@ -52,3 +64,5 @@ class ConversationState(BaseModel):
     language: Optional[Language] = None
     pending_decision: Optional[Decision] = None
     last_inbound_at: Optional[datetime] = None  # chooses free text or a template: the 24-hour window (G9)
+    pending_intent: Optional[Intent] = None     # awaiting_clarify: the order being worked out ...
+    pending_ask: Optional[Ask] = None           # ... and the question it is waiting on

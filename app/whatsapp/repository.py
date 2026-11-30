@@ -37,6 +37,12 @@ def match_product(db: Session, query: str, k: int = 3) -> list[ProductMatch]:
     return sorted(best.values(), key=lambda match: match.score, reverse=True)[:k]
 
 
+def products_by_id(db: Session, ids: list[int]) -> dict[int, Product]:
+    if not ids:
+        return {}
+    return {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
+
+
 def add_name_aliases(db: Session) -> int:
     """Give every product an alias that is its own name, so one search covers
     names and aliases (G10). Returns how many were added."""

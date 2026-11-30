@@ -13,10 +13,11 @@ import pytest
 
 from app.contracts import Intent, IntentItem, IntentType, Language
 from app.whatsapp import llm, repository, sender, service
-from app.whatsapp.service import (NOT_REGISTERED, accept_webhook, handle_inbound, parse_inbound, understand,
-                                  verify_signature, verify_subscription)
+from app.whatsapp.service import (MATCH_MARGIN, MATCH_THRESHOLD, NOT_REGISTERED, NeedsAnswer, accept_webhook,
+                                  accepted_match, handle_inbound, normalise_units, parse_inbound, resolve_products,
+                                  understand, verify_signature, verify_subscription)
 from app.whatsapp.session import load_session, save_session
-from app.whatsapp.types import ConversationState, InboundMessage, Stage, StatusUpdate
+from app.whatsapp.types import ConversationState, InboundMessage, ProductMatch, Stage, StatusUpdate
 from tests.whatsapp import payloads as p
 
 SECRET = "test-app-secret"
@@ -268,3 +269,196 @@ def test_when_groq_fails_the_rules_answer(monkeypatch):
 def test_an_unusable_answer_also_falls_back_to_the_rules(monkeypatch, answer):
     model_answers(monkeypatch, answer)
     assert understand("2 carton surf excel", ConversationState()).type is IntentType.order
+
+
+# ---------------------------------------------------------------- normalise_units (pure, G3)
+def line(qty=None, unit=None, query="surf", product_id=None) -> IntentItem:
+    return IntentItem(query=query, product_id=product_id, unit=unit,
+                      qty=None if qty is None else Decimal(str(qty)))
+
+
+@pytest.mark.parametrize("qty, unit, pack_size, pieces", [
+    (2, "carton", 12, 24), ("0.5", "carton", 12, 6), (2, "peti", 4, 8), ("1.5", "dozen", None, 18),
+    (3, None, None, 3), (3, "piece", 12, 3),
+    (2, "carton", None, None),      # carton of unknown size
+    ("0.5", "carton", 25, None),    # 12.5 pieces
+    ("1.5", None, None, None),      # part of a piece
+])
+def test_quantities_become_whole_pieces(qty, unit, pack_size, pieces):
+    result = normalise_units(line(qty, unit), pack_size)
+    if pieces is None:
+        assert result is None
+    else:
+        assert (result.qty, result.unit) == (Decimal(pieces), "piece")
+
+
+def test_a_line_with_no_quantity_is_left_as_it_is():
+    assert normalise_units(line(None, "carton"), 12) == line(None, "carton")
+
+
+# ---------------------------------------------------------------- accepted_match (pure, G10)
+def found(product_id: int, score: float, name: str = "x") -> ProductMatch:
+    return ProductMatch(product_id=product_id, name=name, score=score)
+
+
+def test_the_best_match_is_taken_only_when_clear():
+    assert MATCH_THRESHOLD == 0.90 and MATCH_MARGIN == 0.03
+    assert accepted_match([found(1, 0.95), found(2, 0.80)]).product_id == 1
+    assert accepted_match([found(1, 0.90), found(2, 0.87)]).product_id == 1   # exactly at both limits
+    assert accepted_match([found(1, 0.89), found(2, 0.70)]) is None            # not similar enough
+    assert accepted_match([found(1, 0.96), found(2, 0.94)]) is None            # two too close to call
+    assert accepted_match([found(1, 0.91)]).product_id == 1
+    assert accepted_match([]) is None
+
+
+# ---------------------------------------------------------------- resolve_products (repository stubbed)
+SURF = SimpleNamespace(id=20, name="Surf Excel 1kg", pack_size=12)
+SYRUP = SimpleNamespace(id=11, name="Rose Syrup 800ml", pack_size=None)
+
+
+@pytest.fixture()
+def catalogue(monkeypatch):
+    """Stand-in product data. Tests put what match_product should find for a query in the dict returned."""
+    matches: dict[str, list[ProductMatch]] = {}
+    products = {SURF.id: SURF, SYRUP.id: SYRUP}
+    monkeypatch.setattr(repository, "products_by_id", lambda db, ids: {i: products[i] for i in ids if i in products})
+    monkeypatch.setattr(repository, "match_product", lambda db, query, k=3: matches.get(query, []))
+    return matches
+
+
+def test_a_clear_match_gets_its_product_and_pieces(catalogue):
+    catalogue["surf excel"] = [found(SURF.id, 0.95, SURF.name), found(SYRUP.id, 0.80, SYRUP.name)]
+    assert resolve_products(None, [line(2, "carton", "surf excel")]) == [
+        line(24, "piece", "surf excel", product_id=SURF.id)]
+
+
+@pytest.mark.parametrize("matches", [[found(SURF.id, 0.85, SURF.name)],
+                                     [found(SURF.id, 0.95, SURF.name), found(SYRUP.id, 0.94, SYRUP.name)], []],
+                         ids=["not-similar-enough", "too-close-to-call", "nothing-found"])
+def test_an_unclear_match_asks_which_product_with_the_options(catalogue, matches):
+    catalogue["surf"] = matches
+    with pytest.raises(NeedsAnswer) as asked:
+        resolve_products(None, [line(2, "carton", "surf")])
+    assert (asked.value.ask.kind, asked.value.ask.query, asked.value.ask.options) == ("which_product", "surf", matches)
+
+
+def test_a_carton_of_unknown_size_asks_for_its_pieces_and_keeps_the_product(catalogue):
+    catalogue["sharbat"] = [found(SYRUP.id, 0.97, SYRUP.name)]
+    with pytest.raises(NeedsAnswer) as asked:
+        resolve_products(None, [line(2, "carton", "sharbat")])
+    ask = asked.value.ask
+    assert (ask.kind, ask.product_name, ask.unit) == ("pack_size", SYRUP.name, "carton")
+    assert asked.value.items[0].product_id == SYRUP.id
+
+
+def test_part_of_a_piece_asks_how_many_pieces(catalogue):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    with pytest.raises(NeedsAnswer) as asked:
+        resolve_products(None, [line("1.5", None, "surf")])
+    assert asked.value.ask.kind == "pieces"
+
+
+def test_lines_are_settled_in_order_and_the_first_problem_is_asked(catalogue):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    with pytest.raises(NeedsAnswer) as asked:
+        resolve_products(None, [line(1, "carton", "surf"), line(1, None, "cement")])
+    assert asked.value.ask.item_index == 1
+    assert asked.value.items[0] == line(12, "piece", "surf", product_id=SURF.id)
+
+
+def test_a_line_that_already_has_its_product_is_not_matched_again(catalogue, monkeypatch):
+    monkeypatch.setattr(repository, "match_product", lambda *a, **k: pytest.fail("matched again"))
+    assert resolve_products(None, [line(1, "carton", "surf", product_id=SURF.id)])[0].qty == Decimal(12)
+
+
+# ---------------------------------------------------------------- asking back and the answer (handle_inbound)
+def say(text: str, n: int = 1):
+    return handle_inbound(None, InboundMessage(wamid=f"wamid.C{n}", from_phone=p.RETAILER, text=text, ts=SENT))
+
+
+def test_the_question_is_sent_in_their_language_and_the_order_kept_for_the_answer(known_shop, catalogue):
+    catalogue["rose sharbat"] = [found(SYRUP.id, 0.97, SYRUP.name)]
+    assert say("2 carton rose sharbat chahiye") is None   # nothing settled yet: a question went out
+    assert [m["text"] for m in sender.outbox] == [
+        "Rose Syrup 800ml ke ek carton mein kitne piece hain? Sirf number likh dein."]
+    state = load_session(p.RETAILER)
+    assert state.stage is Stage.awaiting_clarify
+    assert state.pending_ask.kind == "pack_size" and state.pending_intent.items[0].product_id == SYRUP.id
+
+
+def test_a_number_answers_the_pack_size_question(known_shop, catalogue):
+    catalogue["rose sharbat"] = [found(SYRUP.id, 0.97, SYRUP.name)]
+    say("2 carton rose sharbat chahiye")
+    settled = say("12", 2)                     # 12 pieces a carton, 2 cartons
+    assert settled.items == [line(24, "piece", "rose sharbat", product_id=SYRUP.id)]
+    assert settled.raw_text == "2 carton rose sharbat chahiye"
+    state = load_session(p.RETAILER)
+    assert (state.stage, state.pending_intent, state.pending_ask) == (Stage.idle, None, None)
+    assert len(sender.outbox) == 1
+
+
+def test_a_number_picks_the_product_then_the_next_question_follows(known_shop, catalogue):
+    catalogue["sharbat"] = [found(SURF.id, 0.86, SURF.name), found(SYRUP.id, 0.85, SYRUP.name)]
+    say("2 carton sharbat chahiye")
+    assert "1. Surf Excel 1kg\n2. Rose Syrup 800ml" in sender.outbox[-1]["text"]
+    say("2", 2)                               # Rose Syrup: its carton size is unknown, so that is asked next
+    assert load_session(p.RETAILER).pending_ask.kind == "pack_size"
+    assert sender.outbox[-1]["text"].startswith("Rose Syrup 800ml ke ek carton")
+
+
+@pytest.mark.parametrize("reply", ["kya?", "9"])   # not a number, or no option 9
+def test_anything_but_an_answer_is_read_as_a_new_message(known_shop, catalogue, reply):
+    catalogue["sharbat"] = [found(SURF.id, 0.86, SURF.name), found(SYRUP.id, 0.85, SYRUP.name)]
+    say("2 carton sharbat chahiye")
+    say(reply, 2)
+    state = load_session(p.RETAILER)
+    assert (state.stage, state.pending_ask) == (Stage.idle, None)
+    assert len(sender.outbox) == 1
+
+
+def test_a_clear_order_comes_back_settled_with_nothing_asked(known_shop, catalogue):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    assert say("2 carton surf chahiye").items == [line(24, "piece", "surf", product_id=SURF.id)]
+    assert sender.outbox == []
+
+
+# ---------------------------------------------------------------- an order with no quantity (decided 30 Nov)
+def order_without_quantity(monkeypatch, query, intent_type="order", unit=None):
+    """Groq stubbed to read the message as `intent_type` for `query` with no quantity."""
+    model_answers(monkeypatch, {"type": intent_type, "language": "roman_ur",
+                                "items": [{"query": query, "qty": None, "unit": unit}]})
+
+
+def test_no_quantity_asks_how_many_cartons_stating_the_carton_size(known_shop, catalogue, monkeypatch):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    order_without_quantity(monkeypatch, "surf")
+    assert say("surf chahiye") is None
+    assert sender.outbox[-1]["text"] == ("Surf Excel 1kg: ek carton mein 12 piece hain. Kitne carton chahiye? "
+                                         "Sirf number likh dein.")
+    assert say("3", 2).items == [line(36, "piece", "surf", product_id=SURF.id)]
+
+
+def test_no_quantity_and_unknown_carton_size_asks_both_one_at_a_time(known_shop, catalogue, monkeypatch):
+    catalogue["rose sharbat"] = [found(SYRUP.id, 0.97, SYRUP.name)]
+    order_without_quantity(monkeypatch, "rose sharbat")
+    assert say("rose sharbat chahiye") is None
+    assert sender.outbox[-1]["text"] == "Rose Syrup 800ml ke kitne carton chahiye? Sirf number likh dein."
+    assert say("2", 2) is None                                     # 2 cartons ... of what size?
+    assert sender.outbox[-1]["text"].startswith("Rose Syrup 800ml ke ek carton mein kitne piece")
+    assert say("6", 3).items == [line(12, "piece", "rose sharbat", product_id=SYRUP.id)]
+
+
+def test_a_peti_without_a_number_is_asked_in_petis(known_shop, catalogue, monkeypatch):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    order_without_quantity(monkeypatch, "surf", unit="peti")
+    say("surf ki peti chahiye")
+    assert "Kitne peti chahiye" in sender.outbox[-1]["text"]
+
+
+@pytest.mark.parametrize("intent_type", ["price_query", "negotiate", "reorder"])
+def test_only_orders_need_a_quantity(known_shop, catalogue, monkeypatch, intent_type):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    order_without_quantity(monkeypatch, "surf", intent_type=intent_type)
+    settled = say("surf ka rate?")
+    assert settled.items == [line(None, None, "surf", product_id=SURF.id)]
+    assert sender.outbox == []

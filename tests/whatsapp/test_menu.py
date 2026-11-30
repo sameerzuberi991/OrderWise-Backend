@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from app.contracts import IntentType, Language
-from app.whatsapp.menu import menu_parse
+from app.whatsapp.menu import bare_number, menu_parse
 from app.whatsapp.types import ConversationState, Stage
 
 IDLE = ConversationState()
@@ -103,3 +103,10 @@ def test_a_price_question_names_the_product_without_a_quantity():
 ])
 def test_language_is_read_from_script_and_words(text, language):
     assert menu_parse(text, IDLE).language is language
+
+
+# ---------------------------------------------------------------- answering a question with a number
+@pytest.mark.parametrize("text, number", [("2", 2), (" #3 ", 3), ("۲", 2), ("12.", 12), ("1)", 1),
+                                          ("2 carton", None), ("do", None), ("", None)])
+def test_a_bare_number_reply(text, number):
+    assert bare_number(text) == number

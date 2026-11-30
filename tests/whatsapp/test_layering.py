@@ -28,6 +28,7 @@ FORBIDDEN = {
     "app/whatsapp/__init__.py": WEB | SQL | REDIS | HTTP | LLM,
     "app/whatsapp/service.py": WEB | SQL | REDIS | HTTP | LLM | {"app.db", "app.routers"},
     "app/whatsapp/menu.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.whatsapp.service", "app.routers"},
+    "app/whatsapp/replies.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.whatsapp.service", "app.routers"},
     "app/whatsapp/prompts.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.whatsapp.service",
                                                                         "app.whatsapp.menu", "app.routers"},
     "app/whatsapp/repository.py": WEB | REDIS | HTTP | LLM | {"app.whatsapp.service", "app.routers"},

@@ -108,6 +108,12 @@ def menu_parse(text: str, state: ConversationState) -> Intent:
     return intent(IntentType.other)
 
 
+def bare_number(text: str) -> Optional[int]:
+    """A reply that is only a whole number ("2", "#2", "۲"), else None."""
+    match = re.fullmatch(r"\s*#?\s*(\d{1,4})\s*[.)]?\s*", text.translate(_DIGITS))
+    return int(match.group(1)) if match else None
+
+
 def detect_language(text: str, words: list[str]) -> Language:
     """Urdu script is `ur` (`mixed` with Roman Urdu words too); Latin text is
     `roman_ur` or `en` by its words, `mixed` when it has both."""
