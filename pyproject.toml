@@ -21,6 +21,8 @@ dependencies = [
   "numpy>=1.26",
   "pytesseract>=0.3.10",
   "groq>=1.0",
+  "sentence-transformers>=3.0",
+  "pgvector>=0.3",
 ]
 
 [project.optional-dependencies]

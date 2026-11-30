@@ -1,6 +1,10 @@
 """app.whatsapp.repository against the seeded test database (the `db` fixture)."""
+import pytest
+from sqlalchemy import func, select
+
 from app import identity
-from app.whatsapp import repository
+from app.models import Product, ProductAlias
+from app.whatsapp import embeddings, repository
 from tests.whatsapp import payloads as p
 
 
@@ -15,3 +19,42 @@ def test_a_seeded_retailer_is_found_however_the_number_is_written(db):
 
 def test_an_unknown_number_finds_no_retailer(db):
     assert repository.retailer_for_phone(db, "923009999999") is None
+
+
+# ---------------------------------------------------------------- product matching (G10)
+@pytest.fixture()
+def embedded(db):
+    """The seeded aliases plus every product's own name, all embedded (stand-in model)."""
+    repository.add_name_aliases(db)
+    pending = repository.aliases_without_embedding(db)
+    repository.save_alias_embeddings(db, pending, embeddings.embed([alias.alias for alias in pending]))
+    return db
+
+
+def test_nothing_matches_until_aliases_are_embedded(db):
+    assert repository.match_product(db, "surf excel") == []
+
+
+def test_every_product_gets_its_own_name_as_an_alias_once(db):
+    products = db.scalar(select(func.count()).select_from(Product))
+    assert repository.add_name_aliases(db) == products
+    assert repository.add_name_aliases(db) == 0
+
+
+def test_saved_embeddings_read_back_at_full_size(embedded):
+    assert repository.aliases_without_embedding(embedded) == []
+    assert len(embedded.scalar(select(ProductAlias)).embedding) == embeddings.DIMENSION
+
+
+def test_the_closest_product_comes_first_and_each_product_once(embedded):
+    matches = repository.match_product(embedded, "sarf", k=3)   # "sarf" is a seeded alias of Surf Excel
+    assert matches[0].name == "Surf Excel 1kg" and matches[0].score == pytest.approx(1.0)
+    assert len(matches) == 3 and len({m.product_id for m in matches}) == 3
+    assert [m.score for m in matches] == sorted((m.score for m in matches), reverse=True)
+
+
+def test_inactive_products_are_never_matched(embedded):
+    surf = embedded.scalar(select(Product).where(Product.sku == "SE-DTG-1KG"))
+    surf.active = False
+    embedded.commit()
+    assert surf.id not in {m.product_id for m in repository.match_product(embedded, "sarf", k=5)}

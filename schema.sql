@@ -64,12 +64,14 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 
 -- Other names a retailer might type for a product (Roman Urdu, shorthand).
--- The embedding column is added by the NLU work once the embedding model is chosen.
 create table if not exists product_aliases (
   id         bigint generated always as identity primary key,
   product_id bigint not null references products(id) on delete cascade,
   alias      text not null
 );
+-- The alias's meaning as a vector, for matching what retailers type (decision G10).
+-- 384 = intfloat/multilingual-e5-small. Filled by refresh_aliases, not by hand.
+alter table product_aliases add column if not exists embedding extensions.vector(384);
 
 -- ---- login and roles -------------------------------------------------
 -- retailers.phone is the identity: the WhatsApp number and the web login match on it.

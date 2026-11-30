@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.contracts import Intent, IntentItem, IntentType, Language
 from app.identity import normalise_phone
 from app.tasks.whatsapp_tasks import process_inbound
-from app.whatsapp import llm, prompts, repository, session
+from app.whatsapp import embeddings, llm, prompts, repository, session
 from app.whatsapp.menu import LATIN, URDU_SCRIPT, menu_parse
 from app.whatsapp.sender import send_message
 from app.whatsapp.types import UNITS, ConversationState, InboundMessage, Stage, StatusUpdate
@@ -141,6 +141,17 @@ def _match_script(language: Language, text: str) -> Language:
     if language is Language.ur and not has_urdu:
         return Language.roman_ur
     return language
+
+
+# ---------------------------------------------------------------- product aliases (G10)
+def refresh_aliases(db: Session) -> int:
+    """Give every product an alias for its own name and embed every alias that has
+    no vector yet. Run after seeding or adding products. Returns how many it embedded."""
+    added = repository.add_name_aliases(db)
+    pending = repository.aliases_without_embedding(db)
+    repository.save_alias_embeddings(db, pending, embeddings.embed([alias.alias for alias in pending]))
+    log.info("product aliases: %d name alias(es) added, %d embedded", added, len(pending))
+    return len(pending)
 
 
 def _queue(msg: InboundMessage) -> None:

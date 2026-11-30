@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from sqlalchemy import (JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, UniqueConstraint,
                         Text, Uuid, func)
+from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -16,6 +17,7 @@ PK = BigInteger().with_variant(Integer, "sqlite")
 Json = JSON().with_variant(JSONB, "postgresql")
 Money = Numeric(12, 2)
 Timestamp = DateTime(timezone=True)
+EMBEDDING_DIM = 384  # intfloat/multilingual-e5-small (decision G10); changing the model changes this
 
 
 # ---------------------------------------------------------------- core (from the prototype)
@@ -50,6 +52,8 @@ class ProductAlias(Base):
     id: Mapped[int] = mapped_column(PK, primary_key=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
     alias: Mapped[str] = mapped_column(Text)
+    # Meaning of the alias as a vector (G10). NULL until refresh_aliases embeds it.
+    embedding: Mapped[Optional[Any]] = mapped_column(Vector(EMBEDDING_DIM), nullable=True)
 
 
 class Order(Base):

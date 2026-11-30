@@ -2,6 +2,57 @@
 
 Queries only: no business rules, no FastAPI, no Redis.
 """
+import numpy as np
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 # Phone -> retailer is shared with the web login, so it stays in app/identity.py
 # and is re-exported here rather than copied.
 from app.identity import retailer_for_phone  # noqa: F401
+from app.models import Product, ProductAlias
+from app.whatsapp import embeddings
+from app.whatsapp.types import ProductMatch
+
+
+# ---------------------------------------------------------------- product matching (G10)
+def match_product(db: Session, query: str, k: int = 3) -> list[ProductMatch]:
+    """The k active products whose name or an alias is closest in meaning to
+    `query`, best first, one entry per product. Empty while no alias is embedded."""
+    [vector] = embeddings.embed([query])
+    found = ProductAlias.embedding.is_not(None), Product.active.is_(True)
+    if db.get_bind().dialect.name == "postgresql":
+        distance = ProductAlias.embedding.cosine_distance(vector)
+        rows = db.execute(select(ProductAlias.product_id, Product.name, 1 - distance)
+                          .join(Product, Product.id == ProductAlias.product_id).where(*found)
+                          .order_by(distance).limit(k * 10)).all()  # several aliases can share a product
+    else:  # the SQLite test database has no pgvector: the same ranking, done in Python
+        rows = db.execute(select(ProductAlias.product_id, Product.name, ProductAlias.embedding)
+                          .join(Product, Product.id == ProductAlias.product_id).where(*found)).all()
+        scores = np.array([np.asarray(e, dtype=float) for *_, e in rows]) @ np.asarray(vector) if rows else []
+        rows = [(product_id, name, score) for (product_id, name, _), score in zip(rows, scores)]
+    best: dict[int, ProductMatch] = {}
+    for product_id, name, score in rows:
+        if product_id not in best or score > best[product_id].score:
+            best[product_id] = ProductMatch(product_id=product_id, name=name, score=round(float(score), 4))
+    return sorted(best.values(), key=lambda match: match.score, reverse=True)[:k]
+
+
+def add_name_aliases(db: Session) -> int:
+    """Give every product an alias that is its own name, so one search covers
+    names and aliases (G10). Returns how many were added."""
+    have = {(pid, alias.lower()) for pid, alias in db.execute(select(ProductAlias.product_id, ProductAlias.alias))}
+    missing = [ProductAlias(product_id=p.id, alias=p.name) for p in db.scalars(select(Product))
+               if (p.id, p.name.lower()) not in have]
+    db.add_all(missing)
+    db.flush()
+    return len(missing)
+
+
+def aliases_without_embedding(db: Session) -> list[ProductAlias]:
+    return list(db.scalars(select(ProductAlias).where(ProductAlias.embedding.is_(None)).order_by(ProductAlias.id)))
+
+
+def save_alias_embeddings(db: Session, aliases: list[ProductAlias], vectors: list[list[float]]) -> None:
+    for alias, vector in zip(aliases, vectors, strict=True):
+        alias.embedding = vector
+    db.commit()

@@ -1,11 +1,32 @@
-"""Every WhatsApp test gets its own empty in-memory Redis, so none needs a Redis
-server, and an empty outbox from the stand-in sender."""
+"""Every WhatsApp test gets its own empty in-memory Redis, an empty outbox from the
+stand-in sender, no Groq, and a stand-in embedding model: no server, network or download."""
+import zlib
 from types import SimpleNamespace
 
 import fakeredis
+import numpy as np
 import pytest
 
-from app.whatsapp import llm, sender, service, session
+from app.whatsapp import embeddings, llm, sender, service, session
+
+
+class SpellingModel:
+    """Stands in for the sentence-transformers model: texts that share letter
+    triples get similar vectors. Deterministic, and nothing to download."""
+    def encode(self, texts, normalize_embeddings=False):
+        vectors = np.zeros((len(texts), embeddings.DIMENSION))
+        for row, text in enumerate(texts):
+            padded = f"  {text} "
+            for i in range(len(padded) - 2):
+                vectors[row, zlib.crc32(padded[i:i + 3].encode()) % embeddings.DIMENSION] += 1
+        if normalize_embeddings:
+            vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+        return vectors
+
+
+@pytest.fixture(autouse=True)
+def no_model_download(monkeypatch):
+    monkeypatch.setattr(embeddings, "get_model", SpellingModel)
 
 
 @pytest.fixture(autouse=True)

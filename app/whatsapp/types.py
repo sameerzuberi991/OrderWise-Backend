@@ -32,6 +32,13 @@ class StatusUpdate(BaseModel):
     error: Optional[str] = None   # "code: title" when the status is failed
 
 
+class ProductMatch(BaseModel):
+    """A product that matches what the retailer typed (decision G10)."""
+    product_id: int
+    name: str
+    score: float  # cosine similarity of its closest name or alias; 1 = the same text
+
+
 class Stage(str, Enum):
     idle = "idle"
     awaiting_confirm = "awaiting_confirm"   # a priced Decision waits for "haan" / "nahi" (G2)

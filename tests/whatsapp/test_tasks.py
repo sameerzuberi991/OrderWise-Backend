@@ -23,3 +23,13 @@ def test_process_inbound_hands_the_message_to_one_service_function(monkeypatch):
     [(db, received)] = calls
     assert received == msg
     assert db is not None
+
+
+def test_refresh_aliases_embeds_every_alias_once(db):
+    from sqlalchemy import func, select
+
+    from app.models import ProductAlias
+    from app.tasks.whatsapp_tasks import refresh_aliases
+
+    assert refresh_aliases.delay().get(timeout=30) == db.scalar(select(func.count()).select_from(ProductAlias))
+    assert refresh_aliases.delay().get(timeout=30) == 0   # nothing left to embed

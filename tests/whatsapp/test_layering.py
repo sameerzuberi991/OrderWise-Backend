@@ -17,8 +17,9 @@ SQL = {"sqlalchemy", "psycopg"}
 REDIS = {"redis", "app.redis_client"}
 HTTP = {"httpx", "requests", "aiohttp", "urllib.request"}
 LLM = {"groq", "anthropic", "openai"}  # only llm.py talks to a model provider
+ML = {"sentence_transformers", "torch", "transformers"}  # only embeddings.py loads a local model
 DATA = {"app.db", "app.models", "app.whatsapp.repository", "app.whatsapp.session", "app.whatsapp.sender",
-        "app.whatsapp.llm"}
+        "app.whatsapp.llm", "app.whatsapp.embeddings"}
 
 # Every WhatsApp file and what it must not import. A rule also covers what is
 # inside it: "sqlalchemy" catches "sqlalchemy.select" and "sqlalchemy.orm.Session".
@@ -35,6 +36,8 @@ FORBIDDEN = {
     "app/whatsapp/sender.py": WEB | SQL | REDIS | LLM | {"app.db", "app.whatsapp.service", "app.routers"},
     "app/whatsapp/llm.py": WEB | SQL | REDIS | HTTP | (DATA - {"app.whatsapp.llm"}) | {"app.whatsapp.service",
                                                                                        "app.routers"},
+    "app/whatsapp/embeddings.py": WEB | SQL | REDIS | HTTP | LLM | (DATA - {"app.whatsapp.embeddings"})
+                                  | {"app.whatsapp.service", "app.routers"},
     "app/whatsapp/types.py": WEB | SQL | REDIS | HTTP | LLM | {"app.db", "app.models", "app.whatsapp",
                                                                "app.routers"},
     # Tasks only hand over to one service function, so no data access of their own.
@@ -42,6 +45,8 @@ FORBIDDEN = {
     "app/tasks/whatsapp_tasks.py": WEB | SQL | REDIS | HTTP | LLM | (DATA - {"app.db"}) | {"app.routers",
                                                                                           "app.identity"},
 }
+FORBIDDEN = {path: rules if path == "app/whatsapp/embeddings.py" else rules | ML for path, rules in FORBIDDEN.items()}
+
 # Exceptions. The service may name the Session type on a `db` parameter; the
 # queries themselves live in repository.py.
 ALLOWED = {
