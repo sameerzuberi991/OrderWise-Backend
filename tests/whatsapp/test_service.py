@@ -332,6 +332,7 @@ def catalogue(monkeypatch):
     products = {SURF.id: SURF, SYRUP.id: SYRUP}
     monkeypatch.setattr(repository, "products_by_id", lambda db, ids: {i: products[i] for i in ids if i in products})
     monkeypatch.setattr(repository, "match_product", lambda db, query, k=3: matches.get(query, []))
+    monkeypatch.setattr(repository, "aliases_need_refresh", lambda db: False)
     return matches
 
 
@@ -377,7 +378,30 @@ def test_lines_are_settled_in_order_and_the_first_problem_is_asked(catalogue):
 
 def test_a_line_that_already_has_its_product_is_not_matched_again(catalogue, monkeypatch):
     monkeypatch.setattr(repository, "match_product", lambda *a, **k: pytest.fail("matched again"))
+    monkeypatch.setattr(repository, "aliases_need_refresh", lambda db: pytest.fail("checked with nothing to match"))
     assert resolve_products(None, [line(1, "carton", "surf", product_id=SURF.id)])[0].qty == Decimal(12)
+
+
+def test_missing_vectors_are_filled_in_before_matching_and_only_then(catalogue, monkeypatch):
+    catalogue["surf excel"] = [found(SURF.id, 0.95, SURF.name)]
+    refreshed = []
+    monkeypatch.setattr(service, "refresh_aliases", refreshed.append)
+    monkeypatch.setattr(repository, "aliases_need_refresh", lambda db: True)
+    resolve_products("db", [line(1, "carton", "surf excel")])
+    monkeypatch.setattr(repository, "aliases_need_refresh", lambda db: False)
+    resolve_products("db", [line(1, "carton", "surf excel")])
+    assert refreshed == ["db"]
+
+
+def test_after_a_reseed_the_first_order_matches_with_no_manual_step(db, monkeypatch):
+    """The seeded test database has aliases but no vectors, as after a re-seed."""
+    calls = []
+    real_embed = service.embeddings.embed
+    monkeypatch.setattr(service.embeddings, "embed", lambda texts: calls.append(len(texts)) or real_embed(texts))
+    first = resolve_products(db, [line(1, "carton", "surf excel 1kg")])
+    second = resolve_products(db, [line(1, "carton", "surf excel 1kg")])
+    assert first == second and first[0].product_id is not None and first[0].qty == Decimal(12)
+    assert calls[0] > 1 and calls[1:] == [1, 1]   # aliases embedded once; afterwards only the query
 
 
 # ---------------------------------------------------------------- asking back and the answer (handle_inbound)

@@ -153,6 +153,8 @@ def resolve_products(db: Session, items: list[IntentItem]) -> list[IntentItem]:
     Lines with a product_id already keep it. Raises NeedsAnswer for the first line
     that needs the retailer: which product, the pieces in their carton, or how many."""
     resolved = list(items)
+    if any(item.product_id is None for item in items) and repository.aliases_need_refresh(db):
+        refresh_aliases(db)   # a re-seed or an /inventory change left names unembedded
     known = repository.products_by_id(db, [item.product_id for item in items if item.product_id])
     for index, item in enumerate(items):
         product = known.get(item.product_id)
@@ -277,7 +279,8 @@ def _match_script(language: Language, text: str) -> Language:
 # ---------------------------------------------------------------- product aliases (G10)
 def refresh_aliases(db: Session) -> int:
     """Give every product an alias for its own name and embed every alias that has
-    no vector yet. Run after seeding or adding products. Returns how many it embedded."""
+    no vector yet. resolve_products runs it whenever something is missing, so a
+    re-seed or a new product needs no manual step. Returns how many it embedded."""
     added = repository.add_name_aliases(db)
     pending = repository.aliases_without_embedding(db)
     repository.save_alias_embeddings(db, pending, embeddings.embed([alias.alias for alias in pending]))

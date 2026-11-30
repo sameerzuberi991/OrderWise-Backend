@@ -41,6 +41,41 @@ def test_every_product_gets_its_own_name_as_an_alias_once(db):
     assert repository.add_name_aliases(db) == 0
 
 
+def test_a_fresh_seed_needs_a_refresh_and_a_fully_embedded_one_does_not(db):
+    assert repository.aliases_need_refresh(db)
+    repository.add_name_aliases(db)
+    assert repository.aliases_need_refresh(db)          # names added, still no vectors
+    pending = repository.aliases_without_embedding(db)
+    repository.save_alias_embeddings(db, pending, embeddings.embed([a.alias for a in pending]))
+    assert not repository.aliases_need_refresh(db)
+
+
+def test_a_new_product_a_renamed_one_or_a_new_alias_needs_a_refresh(embedded):
+    db = embedded
+    db.add(Product(name="Tapal Danedar 950g", sku="TP-TEA-950", unit_price=1650, stock_level=5))
+    db.flush()
+    assert repository.aliases_need_refresh(db)
+    db.rollback()
+    assert not repository.aliases_need_refresh(db)
+
+    db.scalar(select(Product).where(Product.sku == "SE-DTG-1KG")).name = "Surf Excel 1kg Pouch"
+    db.flush()
+    assert repository.aliases_need_refresh(db)
+    db.rollback()
+
+    surf = db.scalar(select(Product).where(Product.sku == "SE-DTG-1KG"))
+    db.add(ProductAlias(product_id=surf.id, alias="sarf"))
+    db.flush()
+    assert repository.aliases_need_refresh(db)
+
+
+def test_name_aliases_are_matched_whatever_the_case(embedded):
+    surf = embedded.scalar(select(Product).where(Product.sku == "SE-DTG-1KG"))
+    surf.name = surf.name.upper()
+    embedded.flush()
+    assert not repository.aliases_need_refresh(embedded)
+
+
 def test_saved_embeddings_read_back_at_full_size(embedded):
     assert repository.aliases_without_embedding(embedded) == []
     assert len(embedded.scalar(select(ProductAlias)).embedding) == embeddings.DIMENSION

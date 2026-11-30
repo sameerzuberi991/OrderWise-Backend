@@ -3,7 +3,7 @@
 Queries only: no business rules, no FastAPI, no Redis.
 """
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 # Phone -> retailer is shared with the web login, so it stays in app/identity.py
@@ -52,6 +52,16 @@ def add_name_aliases(db: Session) -> int:
     db.add_all(missing)
     db.flush()
     return len(missing)
+
+
+def aliases_need_refresh(db: Session) -> bool:
+    """True when some alias has no vector yet or some product has no alias for its
+    own name: after a re-seed, or a product added or renamed in /inventory."""
+    unembedded = select(ProductAlias.id).where(ProductAlias.embedding.is_(None)).exists()
+    named = select(ProductAlias.id).where(ProductAlias.product_id == Product.id,
+                                          func.lower(ProductAlias.alias) == func.lower(Product.name)).exists()
+    unnamed = select(Product.id).where(~named).exists()
+    return bool(db.scalar(select(or_(unembedded, unnamed))))
 
 
 def aliases_without_embedding(db: Session) -> list[ProductAlias]:
