@@ -107,8 +107,8 @@ an explanation, and the tests pass without network access.
 - [ ] **Trace logging live from day one.** Every decision writes a `decision_traces`
       row. This seeds the FYP-II evaluation, so don't skip it.
 - [ ] Celery scheduled job: daily reminder run → reminders sent through Unaiza's
-      WhatsApp send function *(ready 1 Dec: `outreach.send_proactive` with
-      `templates.reorder_reminder(...)`; see Interfaces below)*
+      send function *(ready 1 Dec: `outreach.send_proactive(db, retailer, text, decision=...)`
+      puts the reminder in the shop's in-app chat; see Interfaces below)*
 - [ ] Expose read APIs Sameer's dashboard needs: applicable offers for a retailer,
       reorder suggestions with explanations
 - [ ] Prepare FYP-I demo scenarios: a retailer receives a reminder and a discount,
@@ -152,17 +152,17 @@ rule-based pricing + explanations). Price negotiation is deferred to FYP-II.
   `{ action, items, price, applied_offers, explanation, trace_id }`
   - `action` is one of `assist_order | suggest_discount | send_reminder | negotiate`
 - The reminder schedule (Celery), which sends through Unaiza's
-  `outreach.send_proactive(retailer, templates.reorder_reminder(shop, decision, language), decision=decision)`:
-  it skips shops without opt-in, picks free text or the approved template (G9), and
-  keeps your quote waiting so the shop's "haan" places it. See `docs/whatsapp-setup.md` §2.
+  `outreach.send_proactive(db, retailer, text, decision=decision)`: the reminder goes into
+  the shop's in-app chat (since 1 Dec: no WhatsApp templates or 24-hour window), and your
+  quote waits so the shop's "haan" places it. Gating push notifications on an opt-in is
+  G9, still to confirm. See `docs/messaging-setup.md` §8.
 - Read APIs for offers and suggestions (used by Sameer's dashboards)
 - The `decision_traces` schema. Sameer's reconciliation explanations should log in
   the same format.
 
 **You depend on:**
-- **Unaiza:** the structured `Intent` object from the NLU layer, `send_message` (Meta
-  Cloud API, built 1 Dec) and `outreach.send_proactive` with the `reorder_reminder` /
-  `offer` templates (`app/whatsapp/templates.py`)
+- **Unaiza:** the structured `Intent` object from the NLU layer, `send_message(user_id, text)`
+  and `outreach.send_proactive(db, retailer, text, decision)` (in-app chat, built 1 Dec)
 - **Sameer:** khata balances (for negotiation and credit context), and the distributor
   UI for configuring offers and price floors
 

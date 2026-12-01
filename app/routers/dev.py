@@ -9,8 +9,8 @@ from app.deps import require_role
 from app.engine import decide
 from app.identity import retailer_context
 from app.models import Retailer
-from app.whatsapp.service import simulate
-from app.whatsapp.types import SimulateResult
+from app.messaging.service import simulate
+from app.messaging.types import SimulateResult
 
 router = APIRouter(prefix="/dev", tags=["dev"], dependencies=[Depends(require_role("distributor"))])
 
@@ -31,14 +31,14 @@ def try_decide(body: DecideRequest, db: Session = Depends(get_db)):
 
 class SimulateRequest(BaseModel):
     phone: str = Field(min_length=1, description="The retailer's number, any format: 923001234567, 0300-1234567")
-    text: str = Field(min_length=1, max_length=1000, description="The message, as typed on WhatsApp")
+    text: str = Field(min_length=1, max_length=1000, description="The message, as the retailer would type it in the chat")
 
 
 @router.post("/simulate", response_model=SimulateResult)
 def simulate_message(body: SimulateRequest, db: Session = Depends(get_db)):
-    """Unaiza: type a retailer's WhatsApp message and see the agent's replies and what it
+    """Unaiza: type a retailer's chat message and see the agent's replies and what it
     understood. Same path as a real message (same conversation, same orders); nothing is
-    sent to WhatsApp. The demo backup."""
+    written into the retailer's chat. The demo backup."""
     return simulate(db, body.phone, body.text)
 
 

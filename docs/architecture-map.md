@@ -13,13 +13,13 @@ OrderWise · FYP-I build reference
 
 # OrderWise Architecture Map
 
-How a WhatsApp message becomes a priced, explained order, and how reminders, the retailer dashboard and invoice reconciliation sit around it. Every hop names the function, its parameters, what it returns and which tables it touches.
+How a retailer's chat message becomes a priced, explained order, and how reminders, the retailer dashboard and invoice reconciliation sit around it. Every hop names the function, its parameters, what it returns and which tables it touches.
 
-Evaluation **Mon 7 Dec 2026** Mapped **29 Nov 2026** · Updated **29 Nov 2026** after the team accepted every proposed decision (see `docs/shared-decisions.md`) · WhatsApp flow (F1) updated **30 Nov 2026** as built Sources: FYP-I plan (13 Nov), six team plans, `shared-decisions.md`, `schema.sql`, `contracts.py`
+Evaluation **Mon 7 Dec 2026** Mapped **29 Nov 2026** · Updated **29 Nov 2026** after the team accepted every proposed decision (see `docs/shared-decisions.md`) · Ordering flow (F1) updated **30 Nov 2026** as built; channel switched from WhatsApp to the app's own chat **1 Dec 2026** Sources: FYP-I plan (13 Nov), six team plans, `shared-decisions.md`, `schema.sql`, `contracts.py`
 
 #### Who owns it
 
-- UnaizaWhatsApp agent and language
+- UnaizaChat agent and language
 - FaizanCore engine
 - SameerApps, khata, reconciliation
 
@@ -40,9 +40,9 @@ Evaluation **Mon 7 Dec 2026** Mapped **29 Nov 2026** · Updated **29 Nov 2026** 
 
 ## The system on one page
 
-One FastAPI app holds all three modules. Anything slow (LLM calls, OCR, the daily reminder run) goes to a Celery worker that imports the same code, so the webhook can answer Meta straight away.
+One FastAPI app holds all three modules. Anything slow (LLM calls, OCR, the daily reminder run) goes to a Celery worker that imports the same code, so the chat request can answer straight away.
 
-Meta is the only way in from WhatsApp, and `send_message()` is the only way out. The worker runs the same module code as the API, so it calls Claude and Meta too (reminders, OCR clean-up). The WhatsApp agent was ported to FastAPI on 30 Nov – 1 Dec; the Node prototype is no longer used by the web app.
+The app's chat (`/messages`, a WebSocket) is the only way in, and `send_message()` is the only way out. The worker runs the same module code as the API, so it calls Claude too (reminders, OCR clean-up); replies it writes reach the open chat through Redis pub/sub. The WhatsApp channel was dropped on 1 Dec 2026; the Node prototype is no longer used by the web app.
 
 02
 
@@ -98,7 +98,7 @@ Built
 
 FaizanBuilt
 
-What `decide()` returns. It is the source for the WhatsApp reply, the dashboard offers and the reminders.
+What `decide()` returns. It is the source for the chat reply, the dashboard offers and the reminders.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -180,13 +180,10 @@ Example: the trace behind that decision
 
 UnaizaBuilt
 
-`send_message(phone: str, text: str | None = None, template: Template | None = None) → SendResult`. Exactly one of `text` or `template`. Free text only works within 24 hours of the retailer's last message. For messages we start, use `outreach.send_proactive(retailer, template, text=None, decision=None)`: it skips shops without opt-in and picks free text or the template from `last_inbound_at` (G9).
+`send_message(user_id: int, text: str, db: Session | None = None) → SendResult`. The message goes into that login's in-app chat: a `messages` row, published on `chat:{user_id}` so any open app shows it at once. For messages we start, use `outreach.send_proactive(db, retailer, text, decision=None) → SendResult | None` (None when the shop has no app login). Changed 1 Dec from `send_message(phone, text | template)`: in-app there is no 24-hour window and no template.
 
-| Template.name | str | Approved Meta template, defined in `app/whatsapp/templates.py`: `reorder_reminder` or `offer` |
+| SendResult | ok · provider · message_id · error | `provider` is `app`; `message_id` is the `messages.id`. A failed store returns `ok=false`; it never raises |
 | --- | --- | --- |
-| Template.language | str | `en` or `ur` |
-| Template.params | str\[\] | Fills `{{1}} {{2}}…` in order |
-| SendResult | ok · provider · message_id · error | `provider` is `meta`, or `fake` in development without `WHATSAPP_TOKEN`. A failed send returns `ok=false` with Meta's error; it never raises |
 
 #### New internal types
 
@@ -194,7 +191,7 @@ Planned
 
 Types the flows below use. They live inside one module, so the owner can change them freely.
 
-| InboundMessage | wamid · from_phone · text · ts | Parsed from Meta's payload. U |
+| InboundMessage | message_id · user_id · text · ts | One chat message from the app; message_id is the app's own id, so a retry is processed once |
 | --- | --- | --- |
 | ConversationState | stage · language · pending_decision · last_inbound_at | Kept in Redis |
 | ProductMatch | product_id · name · score | pgvector result, score from 0 to 1 |
@@ -219,9 +216,9 @@ Shared
 | id | bigint PK |  |
 | --- | --- | --- |
 | name · area | text |  |
-| phone | text unique | Digits with the country code. The WhatsApp and web identity. |
+| phone | text unique | Digits with the country code. The login; in the chat the identity is the login (`users.id`). |
 | segment | text | `gold · regular`. Offers target it. |
-| whatsapp_opt_in_at | timestamptz | No proactive message before this is set. Built (G9) |
+| whatsapp_opt_in_at | timestamptz | Was the WhatsApp opt-in (G9). Proposed 1 Dec: rename to `push_opt_in_at` to gate push notifications; not wired until the team confirms |
 
 #### products
 
@@ -248,7 +245,7 @@ Sameer
 | --- | --- | --- |
 | status | text | `pending · fulfilled`. The full flow is FYP-II. |
 | created_at | timestamptz | The gaps between these drive reorder prediction |
-| source | text | `whatsapp · web`. Built (G8) |
+| source | text | `whatsapp · web`. Built (G8). Chat orders are still stored as `whatsapp` (open, 1 Dec) |
 | trace_id | uuid FK | The decision that priced it. Built (G8) |
 
 #### order_items
@@ -375,50 +372,50 @@ Six flows cover the whole FYP-I demo. Each step is one function call, with its i
 
 F1
 
-### A retailer orders on WhatsApp
+### A retailer orders in the app's chat
 
 Demo part 1
 
-From an incoming message to a priced reply, then an order once the retailer confirms. Steps 1–2 run inside the webhook request; everything after runs on the worker.
+From a chat message to a priced reply, then an order once the retailer confirms. Steps 1–2 run inside the request; everything after runs on the worker. (WhatsApp until 1 Dec 2026; only steps 1–3 and 9 changed.)
 
 Retailer types: "Bhai 2 carton surf excel 1kg chahiye, rate kya hai?"
 
-Meta*→*/webhook*→*Redis queue*→*process_inbound*→*understand*→*resolve_products*→*decide*→*send_message*→*place_order
+App*→*WS /messages/ws*→*Redis queue*→*process_inbound*→*understand*→*resolve_products*→*decide*→*send_message*→*place_order
 
-1. Unaiza`POST /webhook → receive_webhook(request)`syncBuilt
+1. Unaiza`WS /messages/ws` or `POST /messages → send(body)`syncBuilt
 
-   Check Meta's signature on the raw body before anything else. A bad signature gets a 401 and nothing is processed.
+   The socket's first frame carries the login token (never the URL, so it stays out of logs); only a retailer login gets in. `POST /messages` takes the same message with the bearer token when the socket is down.
 
-   calls
+   in
 
-   `verify_signature(raw_body: bytes, header: str, app_secret: str) → bool`. The header is `X-Hub-Signature-256`, HMAC-SHA256.
+   `{"type": "send", "id": "<the app's uuid>", "text": "..."}`
 
    out
 
-   `200` in under 100 ms, every time, so Meta never retries because we were slow
-2. Unaiza`parse_inbound(payload: dict) → list[InboundMessage | StatusUpdate]`syncBuilt
+   `{"type": "ack", "id": ..., "message": ChatMessage}` at once; the work is queued
+2. Unaiza`accept_message(db, user_id, payload) → ChatMessage`syncBuilt
 
-   Drop echoes of our own messages, log delivered and read updates, and skip anything already seen (Meta retries). Then queue the message. Voice notes, photos and stickers are queued too and get a reply asking them to type the order; reactions and system notices are dropped.
+   `parse_inbound(payload, user_id) → InboundMessage` checks it (an id, 1–1000 characters). A retried send is stored once and not queued again. The message is stored, echoed to the shop's other open tabs, then queued.
 
    redis
 
-   SETNX wa:seen:{wamid} · 48h
+   SET NX seen:{user_id}:{id} · 48h, PUBLISH chat:{user_id}
 
    then
 
    `process_inbound.delay(msg.model_dump())`
 3. Unaiza`process_inbound(msg: dict) → None`CeleryBuilt
 
-   Work out who is writing and load the conversation so far. An unknown number gets a short "not registered with this distributor" reply, in English, and the flow stops. The task only hands over to `handle_inbound(db, msg)` in the service.
+   Work out whose shop it is and load the conversation so far. A login that is not linked to a shop gets a short "not linked to a shop with this distributor" reply, in English, and the flow stops. The task only hands over to `handle_inbound(db, msg)` in the service.
 
    calls
 
-   `retailer_for_phone(db, phone) → Retailer | None` Built\
-   `load_session(phone) → ConversationState`
+   `retailer_for_user(db, user_id) → Retailer | None` Built\
+   `load_session(user_id) → ConversationState`
 
    tables
 
-   retailerswa:conv:{phone}
+   usersretailersconv:{user_id}
 4. Unaiza`understand(text: str, state: ConversationState) → Intent`LLMBuilt
 
    Groq (`openai/gpt-oss-20b`) with strict structured output detects the language and pulls out the items, writing each product in English letters (prompt `intent-v3`). On an error, an unusable answer or after 5 seconds it falls back to `menu_parse(text, state)`, the rules port of the old bot. Claude can be put back in front of Groq later without changing the flow.
@@ -461,21 +458,21 @@ Meta*→*/webhook*→*Redis queue*→*process_inbound*→*understand*→*resolve
 
    redis
 
-   wa:conv:{phone} · stage=awaiting_confirm · 24h
-9. Unaiza`send_message(phone, text=reply) → SendResult`externalBuilt
+   conv:{user_id} · stage=awaiting_confirm · 24h
+9. Unaiza`send_message(user_id, reply, db) → SendResult`Built
 
-   Free text is allowed because the retailer has just written to us.
+   Stored in `messages` and published on `chat:{user_id}`; the API process holding the shop's socket pushes it down. If the push is lost, the app re-reads the history while a reply is missing.
 10. Sameer`place_order(db, retailer_id, items: list[DecisionItem], source, trace_id) → Order`syncPlanned
 
     The retailer replies "haan". Steps 1–4 run again, the Intent comes back as `confirm`, and the pending Decision is turned into an order exactly as priced. The reply gives the order number, and the session is cleared.
 
     note
 
-    Built on the WhatsApp side (30 Nov) with today's `place_order(db, retailer_id, [(product_id, qty)], source="whatsapp", trace_id)`, once per quote (`wa:placed:{trace_id}`). It still stores the list price and caps lines at stock, so the reply names every way the order differs from the quote until it takes `DecisionItem`s and stores `net_unit_price` (G7).
+    Built on the chat side (30 Nov) with today's `place_order(db, retailer_id, [(product_id, qty)], source="whatsapp", trace_id)`, once per quote (`placed:{trace_id}`). It still stores the list price and caps lines at stock, so the reply names every way the order differs from the quote until it takes `DecisionItem`s and stores `net_unit_price` (G7).
 
     tables
 
-    ordersorder_itemswa:conv:{phone}
+    ordersorder_itemsconv:{user_id}
 
 F2
 
@@ -532,11 +529,11 @@ F3
 
 Demo part 2
 
-Every morning the engine looks at each retailer's buying rhythm and sends a template message a couple of days before a product is due to run out, with an offer attached when one applies.
+Every morning the engine looks at each retailer's buying rhythm and sends a chat message a couple of days before a product is due to run out, with an offer attached when one applies.
 
 Celery beat · every day at 04:00 UTC (09:00 PKT) · and a `POST /dev/run-reminders` button for the demo
 
-beat*→*daily_reminders*→*predict_reorder*→*decide*→*send_message(template)*→*reminders row
+beat*→*daily_reminders*→*predict_reorder*→*decide*→*send_proactive*→*reminders row
 
 1. Faizan`daily_reminders() → ReminderRunSummary`CeleryPlanned
 
@@ -570,16 +567,20 @@ beat*→*daily_reminders*→*predict_reorder*→*decide*→*send_message(templat
    example
 
    "Aap aam tor par har 9 din baad Surf Excel mangwate hain. Aakhri order 8 din pehle tha."
-5. Unaiza`send_proactive(retailer, templates.reorder_reminder(shop, decision, language), decision=decision) → SendResult | None`externalBuilt
+5. Unaiza`send_proactive(db, retailer, text, decision=decision) → SendResult | None`Built
 
-   A template, because the retailer may not have written to us in the last 24 hours: its parameters are the shop, the order lines in pieces and the total (changed 1 Dec from `[name, product, qty, offer]`, since Meta rejects an empty parameter). `None` means the shop hasn't opted in. With `decision`, the conversation waits for "haan" on that quote. Meta must approve the template first: `scripts/meta_templates.py`.
+   The reminder goes into the shop's chat; `None` means the shop has no app login. With `decision`, the conversation waits for "haan" on that quote. (Until 1 Dec this was an approved WhatsApp template, because of Meta's 24-hour window; in-app there is neither.) Push notifications to a closed app, gated on an opt-in, are G9's open question.
+
+   tables
+
+   messagesconv:{user_id}
 6. Faizan`save_reminder(db, prediction, result, trace_id) → None`SQLNew
 
    Saves the reminder with status `sent` or `failed`. If the retailer replies "haan", the conversation picks up at F1 step 10 with the reminder's Decision as the pending one.
 
    tables
 
-   reminderswa:conv:{phone}
+   reminders
 
 F4
 
@@ -691,7 +692,7 @@ POST /me/invoices*→*process_invoice*→*extract_lines*→*match + reconcile*�
    invoice_linesinvoices
 4. SameerUnaiza`match_product(db, description, k=1) → list[ProductMatch]`pgvectorPlanned
 
-   The same matcher as the WhatsApp side, so "SURF EXL 1KG" on a bill finds product 14. It returns a list, best first (empty when nothing is embedded), as in F1 step 5. Built on the WhatsApp side (`app/whatsapp/repository.py`, intfloat/multilingual-e5-small, 384 dimensions); using it for invoice lines is Sameer's step.
+   The same matcher as the chat side, so "SURF EXL 1KG" on a bill finds product 14. It returns a list, best first (empty when nothing is embedded), as in F1 step 5. Built on the chat side (`app/messaging/repository.py`, intfloat/multilingual-e5-small, 384 dimensions); using it for invoice lines is Sameer's step.
 
    tables
 
@@ -727,9 +728,10 @@ Every HTTP route the FYP-I demo needs. Retailer routes live under `/me` (decided
 | GET | `/auth/me` | logged in | → `UserOut` | Sameer | Built |
 | GET | `/retailers/me` | retailer | → `RetailerOut` | Sameer | Built |
 | GET | `/retailers` | distributor | → `RetailerOut[]` | Sameer | Built |
-| WhatsApp |  |  |  |  |  |
-| GET | `/webhook` | Meta | `hub.mode, hub.verify_token, hub.challenge` → challenge | Unaiza | Built |
-| POST | `/webhook` | Meta, signed | Meta payload → `200` at once | Unaiza | Built |
+| Chat |  |  |  |  |  |
+| GET | `/messages?before=&limit=` | retailer | → `ChatMessage[]`, oldest first | Unaiza | Built |
+| POST | `/messages` | retailer | `{id, text}` → `202 ChatMessage`; the work is queued | Unaiza | Built |
+| WS | `/messages/ws` | retailer (token in the first frame) | send / ack / message / error frames | Unaiza | Built |
 | POST | `/dev/simulate` | distributor, dev | `{phone, text}` → `{replies[], debug{language, stage, intent, ask, matches, decision}}` | Unaiza | Built |
 | Retailer dashboard |  |  |  |  |  |
 | GET | `/me/orders` | retailer | `?limit` → `OrderOut[]` | Sameer | Built |
@@ -756,11 +758,11 @@ Every HTTP route the FYP-I demo needs. Retailer routes live under `/me` (decided
 
 ## Background jobs and Redis
 
-`CELERY_EAGER=true` runs every job inline, so nothing needs a worker (tests keep it that way). With `CELERY_EAGER=false`, start a worker (`--pool=solo` on Windows); on the server, `docker compose --profile app` runs one (`docs/whatsapp-setup.md` §3, §5). The WhatsApp conversation always needs Redis.
+`CELERY_EAGER=true` runs every job inline, so nothing needs a worker (tests keep it that way). With `CELERY_EAGER=false`, start a worker (`--pool=solo` on Windows); on the server, `docker compose --profile app` runs one (`docs/messaging-setup.md` §3, §5). The WhatsApp conversation always needs Redis.
 
 | Celery task | Runs when | Owner |
 | --- | --- | --- |
-| `process_inbound(msg)` Built | Each WhatsApp message, queued by the webhook | Unaiza |
+| `process_inbound(msg)` Built | Each chat message, queued by `accept_message` | Unaiza |
 | `refresh_aliases()` Built | By hand; matching also does it whenever vectors are missing | Unaiza |
 | `daily_reminders()` | Beat, 04:00 UTC = 09:00 PKT | Faizan |
 | `process_invoice(invoice_id)` | Each invoice upload | Sameer |
@@ -768,9 +770,10 @@ Every HTTP route the FYP-I demo needs. Retailer routes live under `/me` (decided
 
 | Redis key | Holds | TTL |
 | --- | --- | --- |
-| `wa:conv:{phone}` | `ConversationState`: stage (`idle · awaiting_confirm · awaiting_clarify · menu`), language, pending_decision, last_inbound_at, and while a question is open pending_intent and pending_ask | 24 h, reset on each message |
-| `wa:seen:{wamid}` | "1", so a retried webhook is processed once | 48 h |
-| `wa:placed:{trace_id}` | "1", so two "haan" for one quote place one order | 24 h |
+| `conv:{user_id}` | `ConversationState`: stage (`idle · awaiting_confirm · awaiting_clarify · menu`), language, pending_decision, last_inbound_at, and while a question is open pending_intent and pending_ask | 24 h, reset on each message |
+| `seen:{user_id}:{id}` | "1", so a retried send is processed once | 48 h |
+| `placed:{trace_id}` | "1", so two "haan" for one quote place one order | 24 h |
+| `chat:{user_id}` (pub/sub) | Each new chat message, to the API process holding that login's socket | — |
 | `expl:{trace_id}` | Cached explanation text for dashboard suggestions | 24 h |
 | Celery broker | Job queue and results | Celery default |
 
@@ -782,9 +785,9 @@ Both backends run on the same database while this happens. Retire each Node file
 
 | Node today | Becomes | What changes | Owner |
 | --- | --- | --- | --- |
-| `routes/webhook.js` | `app/routers/whatsapp.py`, `app/whatsapp/service.py` | Meta only (WaSender is dropped), signature check, reply at once and queue the work | Unaiza · **Done 30 Nov** |
-| `services/conversation.js` | `app/whatsapp/menu.py` | Becomes the fallback when Groq is down; tests move to pytest | Unaiza · **Done 30 Nov** |
-| `services/whatsapp.js` | `app/whatsapp/sender.py` | The Meta Cloud API call (Graph API v26.0; the Node file's v20.0 was removed by Meta on 24 Sep 2026) | Unaiza · **Done 1 Dec** |
+| `routes/webhook.js` | `app/routers/messages.py`, `app/messaging/ingest.py` | The app's own chat (Meta and its webhook are gone, 1 Dec), login check instead of a signature, answer at once and queue the work | Unaiza · **Done 1 Dec** |
+| `services/conversation.js` | `app/messaging/menu.py` | Becomes the fallback when Groq is down; tests move to pytest | Unaiza · **Done 30 Nov** |
+| `services/whatsapp.js` | `app/messaging/sender.py` | Stores the message in the app's chat and pushes it live, instead of calling Meta | Unaiza · **Done 1 Dec** |
 | `services/reorder.js` | `app/engine/reorder.py` | "Most ordered" becomes a gap-based prediction with an explanation | Faizan |
 | `routes/orders.js` | `app/routers/orders.py` | Records the price at order time, the source and trace_id, and the khata debit on fulfil | Sameer · **Done 29 Nov** |
 | `routes/inventory.js` | `app/routers/inventory.py` | Adds price_floor, category and pack_size, with the floor ≤ price check | Sameer · **Done 29 Nov** |

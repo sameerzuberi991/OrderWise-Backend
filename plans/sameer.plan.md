@@ -133,4 +133,4 @@ working against the retailer's records.
 
 **You depend on:**
 - **Faizan:** offers, reorder suggestions, the trace format, and the offers/floors schema
-- **Unaiza:** phone → retailer identity via WhatsApp; orders placed through the agent
+- **Unaiza:** login → retailer identity in the app's chat (WhatsApp until 1 Dec); orders placed through the agent

@@ -1,4 +1,6 @@
-# NLU evaluation: how well the WhatsApp agent understands shopkeepers
+# NLU evaluation: how well the chat agent understands shopkeepers
+
+Measured on 1 Dec 2026, before the channel moved from WhatsApp to the app's chat. Understanding doesn't depend on the channel, and the prompts are unchanged (`intent-v3`), so the results still hold.
 
 For the supervisor and the team. It covers what the test set contains, how it is
 scored, the results so far, and a proposed accuracy target to agree on.

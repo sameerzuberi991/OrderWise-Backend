@@ -1,11 +1,12 @@
 # OrderWise — backend
 
-API and WhatsApp agent for OrderWise (FYP, FAST-NUCES Karachi, 2026–27). The
+API and chat ordering agent for OrderWise (FYP, FAST-NUCES Karachi, 2026–27). The
 web dashboards live in [`OrderWise-Frontend`](https://github.com/sameerzuberi991/OrderWise-Frontend).
 
-> **Status:** the backend is **FastAPI (Python)** in `app/`, including the WhatsApp
-> agent (ported 30 Nov – 1 Dec 2026). The Node prototype in the repo root is only the
-> old menu bot, kept until the team deletes it; nothing in the web app uses it any more.
+> **Status:** the backend is **FastAPI (Python)** in `app/`, including the ordering
+> agent. Since 1 Dec 2026 retailers order in the OrderWise app's own chat (a WebSocket),
+> not WhatsApp. The Node prototype in the repo root is only the old WhatsApp menu bot,
+> kept until the team deletes it; nothing in the web app uses it any more.
 
 ## Team plans
 
@@ -74,19 +75,19 @@ and safe to re-run, and it also switches on pgvector.
 
 | Where | What |
 |---|---|
-| `app/contracts.py` | The shared formats: `Intent`, `Decision`, `DecisionTrace`, `Template`. Mirrored in the frontend's `src/types.ts`. |
+| `app/contracts.py` | The shared formats: `Intent`, `Decision`, `DecisionTrace`, `SendResult`. Mirrored in the frontend's `src/types.ts`. |
 | `app/engine/` | `decide(intent, retailer, db)`. **Stand-in for now**: list prices from the database, no offers (Faizan replaces it). |
-| `app/whatsapp/` | The WhatsApp agent (Unaiza): webhook handling, intents, products, quotes, `send_message(phone, text or template)` through Meta's Cloud API, and `outreach.send_proactive` for reminders and offers. Setup: `docs/whatsapp-setup.md`. |
-| `app/identity.py` | Phone number to retailer, one rule for WhatsApp and the web app. |
+| `app/messaging/`, `app/routers/messages.py` | The chat agent (Unaiza): `GET`/`POST /messages` and the `/messages/ws` WebSocket, intents, products, quotes, `send_message(user_id, text)` into the retailer's chat, and `outreach.send_proactive` for reminders and offers. Setup: `docs/messaging-setup.md`. |
+| `app/identity.py` | Phone number to retailer, one rule for every login. |
 | `app/deps.py` | Login and role checks: `get_current_user`, `require_role`, `current_retailer_id`. |
 | `app/traces.py` | `record_trace` / `get_trace` for the `decision_traces` table. |
 | `app/models.py` | ORM models for every table in `schema.sql`. |
 | `app/celery_app.py`, `app/tasks/` | Background jobs. `CELERY_EAGER=true` runs them inline without Redis. |
 | `docs/shared-decisions.md` | Every decision the team agreed (all confirmed 29 Nov 2026), with its status and owner. |
 | `docs/architecture-map.md` | How the modules fit together: hand-offs, data model, flows, endpoints, jobs. |
-| `docs/whatsapp-setup.md` | Meta setup, templates, Redis and the worker, a tunnel, the EC2 deployment, API keys. |
-| `docs/demo-part1.md`, `docs/nlu-evaluation.md` | The 7 Dec WhatsApp demo script; the NLU test set and its results. |
-| `scripts/` | `meta_templates.py` (submit / check the WhatsApp templates), `nlu_eval.py` (accuracy on `nlu_testset.jsonl`). |
+| `docs/messaging-setup.md` | How a chat message travels, Redis and the worker, a tunnel, the EC2 deployment, API keys. |
+| `docs/demo-part1.md`, `docs/nlu-evaluation.md` | The 7 Dec chat-ordering demo script; the NLU test set and its results. |
+| `scripts/` | `nlu_eval.py` (accuracy on `nlu_testset.jsonl`). |
 | `Dockerfile`, `docker-compose.yml`, `deploy/` | One image for the API and the worker; `--profile app` runs them, `--profile https` adds Caddy. |
 
 Endpoints (full list and shapes at `/docs`):

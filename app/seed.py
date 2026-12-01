@@ -115,7 +115,7 @@ UNPAID_DELIVERIES = 2           # the latest deliveries per retailer are still o
 
 
 def wipe(db: Session) -> None:
-    for model in (m.Reminder, m.ReconciliationResult, m.InvoiceLine, m.Invoice, m.KhataEntry, m.DecisionTrace,
+    for model in (m.Message, m.Reminder, m.ReconciliationResult, m.InvoiceLine, m.Invoice, m.KhataEntry, m.DecisionTrace,
                   m.Offer, m.ProductAlias, m.OrderItem, m.Order, m.User, m.Product, m.Retailer):
         db.execute(delete(model))
     db.flush()
@@ -253,7 +253,7 @@ def seed(db: Session, *, demo_phone: str, pin: str, now: datetime | None = None)
 
     by_sku = _products(db, now)
 
-    # every demo shop has opted in to WhatsApp messages (decision G9)
+    # every demo shop has opted in (decision G9; the column may become push_opt_in_at)
     retailers = [m.Retailer(name=s[0], phone=s[1] or demo_phone, area=s[2], segment=s[3],
                             whatsapp_opt_in_at=now - timedelta(days=HISTORY_DAYS)) for s in RETAILERS]
     db.add_all(retailers)

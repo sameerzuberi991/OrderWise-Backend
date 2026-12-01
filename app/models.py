@@ -201,3 +201,17 @@ class ReconciliationResult(Base):
     explanation: Mapped[str] = mapped_column(Text, default="")
     trace_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("decision_traces.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
+# ---------------------------------------------------------------- in-app messaging (Unaiza)
+class Message(Base):
+    """One chat message between a retailer's app login and the ordering agent."""
+    __tablename__ = "messages"
+    __table_args__ = (UniqueConstraint("user_id", "client_id"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    retailer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("retailers.id", ondelete="CASCADE"))
+    direction: Mapped[str] = mapped_column(Text)  # in = from the retailer, out = from the agent
+    body: Mapped[str] = mapped_column(Text)
+    client_id: Mapped[Optional[str]] = mapped_column(Text)  # the app's id for a message it sent; unique per login
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())

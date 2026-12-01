@@ -1,7 +1,7 @@
 # Local services for development, and the whole app for the demo server.
 # Supabase stays the shared database; the local Postgres is for working offline.
 #
-#   docker compose up -d redis                       # Redis only (Celery broker + WhatsApp sessions)
+#   docker compose up -d redis                       # Redis only (Celery broker, chat sessions, live push)
 #   docker compose up -d                             # Redis + a local Postgres with pgvector
 #   docker compose --profile app up -d --build       # + the API and the Celery worker (reads .env)
 #   DOMAIN=x.sslip.io docker compose --profile app --profile https up -d --build   # + HTTPS (deploy/Caddyfile)

@@ -1,4 +1,4 @@
-"""Measure how well the WhatsApp agent understands retailers, on the labelled test set
+"""Measure how well the chat agent understands retailers, on the labelled test set
 (scripts/nlu_testset.jsonl: English, Roman Urdu, Urdu script and mixed messages).
 
     python -m scripts.nlu_eval                  # as in production: LLM_PROVIDERS, rules when they fail
@@ -92,8 +92,8 @@ def run(cases: list[dict], db=None, retries: int = 6, pace: float = 0.0, progres
     when `db` is given (a seeded session with embedded aliases). `pace` waits between
     messages to stay under a rate limit. Ctrl+C stops early and keeps what was done."""
     from app.models import Product
-    from app.whatsapp import llm, repository, service
-    from app.whatsapp.types import ConversationState, Stage
+    from app.messaging import llm, repository, service
+    from app.messaging.types import ConversationState, Stage
 
     sku_of = {p.id: p.sku for p in db.query(Product)} if db is not None else {}
     real_complete = llm.complete_json
@@ -158,7 +158,7 @@ def seeded_database():
     """A fresh in-memory database with the demo seed and every alias embedded."""
     from app.db import Base, SessionLocal, get_engine
     from app.seed import seed
-    from app.whatsapp import service
+    from app.messaging import service
 
     Base.metadata.create_all(get_engine())
     db = SessionLocal()
@@ -226,7 +226,7 @@ def main() -> None:
     logging.basicConfig(level=logging.ERROR)
 
     from app.config import get_settings
-    from app.whatsapp.prompts import INTENT_PROMPT_VERSION
+    from app.messaging.prompts import INTENT_PROMPT_VERSION
 
     cases = load_cases()
     if args.only:

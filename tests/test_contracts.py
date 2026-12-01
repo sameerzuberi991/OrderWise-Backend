@@ -3,14 +3,16 @@ from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.contracts import (Decision, DecisionAction, DecisionTrace, Intent, IntentItem, IntentType,
-                           RetailerContext, Template, TraceKind)
+                           RetailerContext, TraceKind)
 from app.engine import decide
 from app.identity import normalise_phone, retailer_context, retailer_for_phone
 from app.traces import get_trace, record_trace
-from app.whatsapp import send_message
-from app.whatsapp.sender import outbox
+from app.messaging import send_message
+from app.messaging.sender import capture
+from app.models import User
 
 RETAILER = RetailerContext(retailer_id=1, phone="923001111111", name="Bismillah Kiryana Store", area="Saddar")
 
@@ -61,17 +63,14 @@ def test_money_is_a_plain_number_in_json(db):
     assert data["items"][0]["qty"] == 2.0 and "net_unit_price" in data["items"][0]
 
 
-def test_send_message_takes_text_or_template_never_both():
-    outbox.clear()
-    result = send_message("0300-1111111", text="Order confirmed")
-    assert result.ok and result.provider == "fake"
-    send_message("923001111111", template=Template(name="reorder_reminder", params=["Biryani Masala"]))
-    assert [m["to"] for m in outbox] == ["923001111111", "923001111111"]
-    assert outbox[1]["template"]["name"] == "reorder_reminder"
+def test_send_message_takes_a_login_and_text(db):
+    user = db.scalar(select(User).where(User.phone == "923001111111"))
+    with capture() as sent:
+        result = send_message(user.id, "Order confirmed")
+    assert (result.ok, result.provider) == (True, "app")
+    assert sent == [{"id": result.message_id, "user_id": user.id, "text": "Order confirmed"}]
     with pytest.raises(ValueError):
-        send_message("923001111111")
-    with pytest.raises(ValueError):
-        send_message("923001111111", text="hi", template=Template(name="x"))
+        send_message(user.id, "")
 
 
 def test_phone_formats_normalise_to_one_identity(db):

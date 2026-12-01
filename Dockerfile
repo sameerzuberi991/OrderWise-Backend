@@ -22,7 +22,7 @@ COPY app ./app
 RUN pip install .
 
 # The product-matching model (decision G10), baked in: nothing downloads at run time
-# and the first WhatsApp message isn't slow.
+# and the first chat message isn't slow.
 RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('intfloat/multilingual-e5-small')"
 ENV HF_HUB_OFFLINE=1
 

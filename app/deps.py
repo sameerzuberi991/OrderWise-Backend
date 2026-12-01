@@ -18,18 +18,21 @@ from app.security import decode_access_token
 _bearer = HTTPBearer(auto_error=False)
 
 
+def user_for_token(db: Session, token: str) -> Optional[User]:
+    """The active user a login token belongs to, or None. Shared by the bearer header
+    and the chat WebSocket, which sends its token in its first frame instead."""
+    payload = decode_access_token(token)
+    if payload is None:
+        return None
+    user = db.get(User, int(payload["sub"]))
+    return user if user is not None and user.active else None
+
+
 def get_current_user(creds: Optional[HTTPAuthorizationCredentials] = Depends(_bearer),
                      db: Session = Depends(get_db)) -> User:
-    unauthorised = HTTPException(status.HTTP_401_UNAUTHORIZED, "Not logged in",
-                                 headers={"WWW-Authenticate": "Bearer"})
-    if creds is None:
-        raise unauthorised
-    payload = decode_access_token(creds.credentials)
-    if payload is None:
-        raise unauthorised
-    user = db.get(User, int(payload["sub"]))
-    if user is None or not user.active:
-        raise unauthorised
+    user = user_for_token(db, creds.credentials) if creds is not None else None
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not logged in", headers={"WWW-Authenticate": "Bearer"})
     return user
 
 

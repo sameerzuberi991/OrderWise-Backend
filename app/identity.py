@@ -1,4 +1,4 @@
-"""Who is this phone number? One rule for WhatsApp and the web app:
+"""Who is this phone number? One rule for every login (the web app and its chat):
 `retailers.phone` is the identity, stored as digits with the country code."""
 import re
 from typing import Optional

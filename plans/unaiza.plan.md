@@ -1,7 +1,8 @@
 # Unaiza — backend plan
 
-**Role:** WhatsApp / NLU Lead (proposal §9, Table 2)
-**You own:** the WhatsApp Business Cloud API integration, the webhook layer,
+**Role:** WhatsApp / NLU Lead (proposal §9, Table 2); since 1 Dec 2026 the channel is
+the OrderWise app's own chat, not WhatsApp (plan of 1 Dec; `docs/shared-decisions.md`).
+**You own:** the in-app chat channel (was the WhatsApp Business Cloud API integration), the message-ingestion layer,
 code-switched (Urdu / English / Roman Urdu) intent extraction, product resolution,
 and the multi-turn dialogue (including negotiation dialogue).
 **Frontend counterpart:** [`unaiza.plan.md`](https://github.com/sameerzuberi991/OrderWise-Frontend/blob/main/plans/unaiza.plan.md) in `OrderWise-Frontend`.
@@ -32,23 +33,32 @@ Already in the code: the `confirm` / `cancel` intent types, `products.pack_size`
 
 ---
 
-## Status on 1 Dec 2026
+## Status on 1 Dec 2026 (after the switch to in-app messaging)
 
-Built and tested: the whole WhatsApp path (webhook, Redis session, Celery, intents,
-products and units, quotes, "haan" / "nahi"), the real Meta Cloud API call in
-`send_message`, opt-in and the 24-hour window for messages we start (G9), the two
-templates with a submission script, Claude in front of Groq (off by default), the
-164-message NLU test set with its evaluator, the Docker deployment files, and the
-demo-part-1 runbook with a rehearsal test. The web simulator now runs this agent.
+The channel changed from WhatsApp to the app's own chat. The WhatsApp version of
+today's work (Meta sender, templates, opt-in and the 24-hour window) is in git as
+commit `92a3268`.
+
+Built and tested: the in-app channel (WebSocket `/messages/ws` with its login in the
+first frame, `GET`/`POST /messages`, the `messages` table, applied to Supabase,
+dedupe, live push over Redis pub/sub), and everything below it unchanged: Redis
+session, Celery, intents (Groq, rules fallback, Claude optional), products and
+units, quotes, "haan" / "nahi", reminders through `send_proactive`, the 164-message
+NLU test set and its results, the Docker deployment files, and the demo-part-1
+runbook with a rehearsal test. The web app has a retailer **Chat** tab; the
+distributor's simulator runs the same agent.
 
 Still needs you (it can't be done from the code):
-1. Meta business verification, the app, the permanent token and the webhook
-   (`docs/whatsapp-setup.md` §1).
-2. Review the template wording, then `python -m scripts.meta_templates submit` (§2).
-3. Start the EC2 server, or a tunnel until it exists (§4, §5).
-4. Share the Groq and Claude keys with spend limits, with Faizan (§6).
-5. Agree the NLU accuracy target with the supervisor (`docs/nlu-evaluation.md`).
-6. Rehearse demo part 1 (`docs/demo-part1.md`).
+1. Real Redis for the live push: `docker compose up -d redis`, or a managed one
+   (`docs/messaging-setup.md` §2). The fakeredis stand-in doesn't carry pub/sub.
+2. G9: confirm `push_opt_in_at` (and push notifications) with Faizan and the supervisor.
+3. G8: agree what `orders.source` should say for chat orders (still `whatsapp`) with Sameer.
+4. Start the EC2 server, or a tunnel until it exists (§3, §4).
+5. Share the Groq and Claude keys with spend limits, with Faizan (§6).
+6. Agree the NLU accuracy target with the supervisor (`docs/nlu-evaluation.md`).
+7. The FYP-I submission documents still describe WhatsApp: agree the channel change
+   with the supervisor, then update them.
+8. Rehearse demo part 1 (`docs/demo-part1.md`).
 
 ---
 
@@ -90,7 +100,7 @@ interfaces are stable.
 - [ ] Literature review: code-switched NLU, WhatsApp Business API (Sep)
 - [ ] **Start Meta Business verification and the WhatsApp Business Cloud API setup
       now.** Approval and message-template review take weeks and block Phase 1.
-      *(Steps: `docs/whatsapp-setup.md` §1.)*
+      *(Steps: `docs/messaging-setup.md` §1.)*
 - [ ] Write the **WhatsApp agent + NLU** sections of the SRS/SDS
 - [x] Define the `Intent` schema with Faizan (see *Interfaces*)
 - [x] *Suggested owner (unassigned in the proposal, confirm as a team):* **FastAPI
@@ -176,4 +186,4 @@ into structured orders through the WhatsApp Business API.
 *Suggested owner (unassigned in the proposal):* **deployment of the public webhook
 endpoint** (AWS ECS/EC2 + Docker). You need a stable public URL for Meta first.
 *(Confirmed yours. `Dockerfile`, `docker-compose.yml` profiles `app` and `https`,
-`deploy/Caddyfile`; steps in `docs/whatsapp-setup.md` §5.)*
+`deploy/Caddyfile`; steps in `docs/messaging-setup.md` §5.)*

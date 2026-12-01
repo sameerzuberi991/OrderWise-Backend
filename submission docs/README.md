@@ -25,6 +25,10 @@ the WhatsApp agent and NLU parts from the built system; each document's
 - **Drafted from the team plans, to be completed by their owner:** the core engine
   (Faizan: SRS FR-013–FR-018 and FR-035, UC-SYS-01 and UC-DIS-04; SDS §5.4;
   report §6.1 and the highlighted sentence in §8.1).
+- **Channel change (1 Dec 2026):** these documents describe ordering over
+  WhatsApp. On 1 Dec the channel became the OrderWise app's own chat. Agree the
+  change with the supervisor before updating the SRS, SDS and report (title,
+  objectives, FR-005/FR-011, UC-RET-01, SDS §5.4 and Figure 8 all name WhatsApp).
 - **Still to add (Unaiza):** a screenshot of a WhatsApp conversation or the
   simulator in report §6.1 (highlighted). Figure 5 in the SDS (class diagram)
   shows only the sender for the agent; its modules are in the table beside it.
