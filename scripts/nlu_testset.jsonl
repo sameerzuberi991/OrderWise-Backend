@@ -1,0 +1,164 @@
+{"id": "en-01", "text": "Please send 2 cartons of Surf Excel", "type": "order", "language": "en", "items": [{"sku": "SE-DTG-1KG", "qty": 2, "unit": "carton"}]}
+{"id": "en-02", "text": "I need 5 Lipton Yellow Label", "type": "order", "language": "en", "items": [{"sku": "LP-YL-190", "qty": 5, "unit": null}]}
+{"id": "en-03", "text": "Send 3 cartons of Dalda oil and 2 cartons of Olpers milk", "type": "order", "language": "en", "items": [{"sku": "DL-OIL-1L", "qty": 3, "unit": "carton"}, {"sku": "OL-MLK-1L", "qty": 2, "unit": "carton"}]}
+{"id": "en-04", "text": "1 carton ketchup please", "type": "order", "language": "en", "items": [{"sku": "NF-KET-800", "qty": 1, "unit": "carton"}]}
+{"id": "en-05", "text": "Need 2 dozen Lifebuoy soap", "type": "order", "language": "en", "items": [{"sku": "LB-SOP-115", "qty": 2, "unit": "dozen"}]}
+{"id": "en-06", "text": "Can you send 10 packs of Lays?", "type": "order", "language": "en", "items": [{"sku": "LY-CLS-FP", "qty": 10, "unit": null}]}
+{"id": "en-07", "text": "Half carton of Colgate toothpaste", "type": "order", "language": "en", "items": [{"sku": "CG-TP-100", "qty": 0.5, "unit": "carton"}]}
+{"id": "en-08", "text": "4 cartons Tapal Family Mixture", "type": "order", "language": "en", "items": [{"sku": "TP-FAM-190", "qty": 4, "unit": "carton"}]}
+{"id": "en-09", "text": "Please add 6 Head & Shoulders shampoo", "type": "order", "language": "en", "items": [{"sku": "HS-SHP-185", "qty": 6, "unit": null}]}
+{"id": "en-10", "text": "Send 24 pieces of Beauty Bar soap", "type": "order", "language": "en", "items": [{"sku": "GT-SOP-130", "qty": 24, "unit": "piece"}]}
+{"id": "en-11", "text": "Send 12 Sooper biscuits and 6 Lays", "type": "order", "language": "en", "items": [{"sku": "PF-SPR-6", "qty": 12, "unit": null}, {"sku": "LY-CLS-FP", "qty": 6, "unit": null}]}
+{"id": "en-12", "text": "I want 3 cartons of National Biryani Masala", "type": "order", "language": "en", "items": [{"sku": "NF-BIR-39", "qty": 3, "unit": "carton"}]}
+{"id": "en-13", "text": "2 cartons chaat masala, 1 carton tikka masala", "type": "order", "language": "en", "items": [{"sku": "NF-CHA-50", "qty": 2, "unit": "carton"}, {"sku": "NF-TIK-39", "qty": 1, "unit": "carton"}]}
+{"id": "en-14", "text": "One carton of Milkpak and one dozen Colgate", "type": "order", "language": "en", "items": [{"sku": "NS-MPK-1L", "qty": 1, "unit": "carton"}, {"sku": "CG-TP-100", "qty": 1, "unit": "dozen"}]}
+{"id": "en-15", "text": "Sufi cooking oil 5 litre, 2 cartons", "type": "order", "language": "en", "items": [{"sku": "SF-OIL-5L", "qty": 2, "unit": "carton"}]}
+{"id": "en-16", "text": "Same as last order please", "type": "reorder", "language": "en", "items": []}
+{"id": "en-17", "text": "Repeat my last order", "type": "reorder", "language": "en", "items": []}
+{"id": "en-18", "text": "Send me what I ordered last week again", "type": "reorder", "language": "en", "items": []}
+{"id": "en-19", "text": "What is the price of Surf Excel 1kg?", "type": "price_query", "language": "en", "items": [{"sku": "SE-DTG-1KG", "qty": null, "unit": null}]}
+{"id": "en-20", "text": "How much is Olpers milk?", "type": "price_query", "language": "en", "items": [{"sku": "OL-MLK-1L", "qty": null, "unit": null}]}
+{"id": "en-21", "text": "Rate for Sufi oil 5 litre?", "type": "price_query", "language": "en", "items": [{"sku": "SF-OIL-5L", "qty": null, "unit": null}]}
+{"id": "en-22", "text": "Can you give me a discount on Surf Excel?", "type": "negotiate", "language": "en", "items": [{"sku": "SE-DTG-1KG", "qty": null, "unit": null}]}
+{"id": "en-23", "text": "That's too expensive, lower the price please", "type": "negotiate", "language": "en", "items": []}
+{"id": "en-24", "text": "What is my balance?", "type": "khata_query", "language": "en", "items": []}
+{"id": "en-25", "text": "How much do I owe you?", "type": "khata_query", "language": "en", "items": []}
+{"id": "en-26", "text": "Show my account statement", "type": "khata_query", "language": "en", "items": []}
+{"id": "en-27", "text": "Hello", "type": "greeting", "language": "en", "items": []}
+{"id": "en-28", "text": "Good morning", "type": "greeting", "language": "en", "items": []}
+{"id": "en-29", "text": "Thanks", "type": "greeting", "language": "en", "items": []}
+{"id": "en-30", "text": "When will my order be delivered?", "type": "other", "language": "en", "items": []}
+{"id": "en-31", "text": "Do you deliver on Sunday?", "type": "other", "language": "en", "items": []}
+{"id": "en-32", "text": "Is Rafhan corn flour available?", "type": "other", "language": "en", "items": []}
+{"id": "en-33", "text": "yes", "stage": "awaiting_confirm", "type": "confirm", "language": "en", "items": []}
+{"id": "en-34", "text": "ok confirm", "stage": "awaiting_confirm", "type": "confirm", "language": "en", "items": []}
+{"id": "en-35", "text": "no, cancel it", "stage": "awaiting_confirm", "type": "cancel", "language": "en", "items": []}
+{"id": "en-36", "text": "cancel", "stage": "awaiting_confirm", "type": "cancel", "language": "en", "items": []}
+{"id": "en-37", "text": "yes", "type": "other", "language": "en", "items": [], "note": "nothing is waiting, so a yes is not a confirm"}
+{"id": "ru-01", "text": "Bhai 2 carton surf excel chahiye", "type": "order", "language": "roman_ur", "items": [{"sku": "SE-DTG-1KG", "qty": 2, "unit": "carton"}]}
+{"id": "ru-02", "text": "5 peti olpers bhej do", "type": "order", "language": "roman_ur", "items": [{"sku": "OL-MLK-1L", "qty": 5, "unit": "peti"}]}
+{"id": "ru-03", "text": "teen carton dalda aur do carton milkpak bhejna", "type": "order", "language": "roman_ur", "items": [{"sku": "DL-OIL-1L", "qty": 3, "unit": "carton"}, {"sku": "NS-MPK-1L", "qty": 2, "unit": "carton"}]}
+{"id": "ru-04", "text": "adha carton lipton chahiye", "type": "order", "language": "roman_ur", "items": [{"sku": "LP-YL-190", "qty": 0.5, "unit": "carton"}]}
+{"id": "ru-05", "text": "mujhe 2 darjan lifebuoy sabun chahiye", "type": "order", "language": "roman_ur", "items": [{"sku": "LB-SOP-115", "qty": 2, "unit": "dozen"}]}
+{"id": "ru-06", "text": "ek carton ketchup aur ek carton achar", "type": "order", "language": "roman_ur", "items": [{"sku": "NF-KET-800", "qty": 1, "unit": "carton"}, {"sku": "NF-PIC-1000", "qty": 1, "unit": "carton"}]}
+{"id": "ru-07", "text": "10 packet lays bhej dein", "type": "order", "language": "roman_ur", "items": [{"sku": "LY-CLS-FP", "qty": 10, "unit": null}]}
+{"id": "ru-08", "text": "biryani masala 3 carton bhej do", "type": "order", "language": "roman_ur", "items": [{"sku": "NF-BIR-39", "qty": 3, "unit": "carton"}]}
+{"id": "ru-09", "text": "chai patti 2 carton bhej do bhai", "type": "order", "language": "roman_ur", "items": [{"sku": "GT-TEA-190", "qty": 2, "unit": "carton"}]}
+{"id": "ru-10", "text": "tapal ke 4 carton chahiye", "type": "order", "language": "roman_ur", "items": [{"sku": "TP-FAM-190", "qty": 4, "unit": "carton"}]}
+{"id": "ru-11", "text": "dedh carton surf bhejna", "type": "order", "language": "roman_ur", "items": [{"sku": "SE-DTG-1KG", "qty": 1.5, "unit": "carton"}]}
+{"id": "ru-12", "text": "sufi tail 5 litre 2 carton chahiye", "type": "order", "language": "roman_ur", "items": [{"sku": "SF-OIL-5L", "qty": 2, "unit": "carton"}]}
+{"id": "ru-13", "text": "colgate 1 carton aur head and shoulders adha carton bhej do", "type": "order", "language": "roman_ur", "items": [{"sku": "CG-TP-100", "qty": 1, "unit": "carton"}, {"sku": "HS-SHP-185", "qty": 0.5, "unit": "carton"}]}
+{"id": "ru-14", "text": "Bhai 24 piece beauty soap bhej do", "type": "order", "language": "roman_ur", "items": [{"sku": "GT-SOP-130", "qty": 24, "unit": "piece"}]}
+{"id": "ru-15", "text": "korma masala 2 carton aur tikka masala 1 carton", "type": "order", "language": "roman_ur", "items": [{"sku": "NF-QOR-39", "qty": 2, "unit": "carton"}, {"sku": "NF-TIK-39", "qty": 1, "unit": "carton"}]}
+{"id": "ru-16", "text": "Assalam o alaikum, 3 carton surf excel aur 2 carton dalda chahiye", "type": "order", "language": "roman_ur", "items": [{"sku": "SE-DTG-1KG", "qty": 3, "unit": "carton"}, {"sku": "DL-OIL-1L", "qty": 2, "unit": "carton"}]}
+{"id": "ru-17", "text": "nihari masala 1 carton bhejo", "type": "order", "language": "roman_ur", "items": [{"sku": "SH-NIH-60", "qty": 1, "unit": "carton"}]}
+{"id": "ru-18", "text": "sooper biskut 2 carton chahiye", "type": "order", "language": "roman_ur", "items": [{"sku": "PF-SPR-6", "qty": 2, "unit": "carton"}]}
+{"id": "ru-19", "text": "doodh ke 5 carton bhej do", "type": "order", "language": "roman_ur", "items": [{"sku": "NS-MPK-1L", "qty": 5, "unit": "carton"}]}
+{"id": "ru-20", "text": "olpers doodh 3 peti aur lipton chai 1 carton", "type": "order", "language": "roman_ur", "items": [{"sku": "OL-MLK-1L", "qty": 3, "unit": "peti"}, {"sku": "LP-YL-190", "qty": 1, "unit": "carton"}]}
+{"id": "ru-21", "text": "4 darjan colgate bhejna", "type": "order", "language": "roman_ur", "items": [{"sku": "CG-TP-100", "qty": 4, "unit": "dozen"}]}
+{"id": "ru-22", "text": "Please 2 carton surf excel bhej dein, aur rate bhi batana", "type": "order", "language": "roman_ur", "items": [{"sku": "SE-DTG-1KG", "qty": 2, "unit": "carton"}]}
+{"id": "ru-23", "text": "makai ka atta 2 carton chahiye", "type": "order", "language": "roman_ur", "items": [{"sku": "RF-CF-300", "qty": 2, "unit": "carton"}]}
+{"id": "ru-24", "text": "anday wale biscuit 3 carton bhej do", "type": "order", "language": "roman_ur", "items": [{"sku": "GT-BIS-FP", "qty": 3, "unit": "carton"}]}
+{"id": "ru-25", "text": "laal sabun 2 darjan aur colgate 1 darjan", "type": "order", "language": "roman_ur", "items": [{"sku": "LB-SOP-115", "qty": 2, "unit": "dozen"}, {"sku": "CG-TP-100", "qty": 1, "unit": "dozen"}]}
+{"id": "ru-26", "text": "achar 1 peti bhej do", "type": "order", "language": "roman_ur", "items": [{"sku": "NF-PIC-1000", "qty": 1, "unit": "peti"}]}
+{"id": "ru-27", "text": "rose sharbat 2 carton chahiye", "type": "order", "language": "roman_ur", "items": [{"sku": "GT-SYR-800", "qty": 2, "unit": "carton"}]}
+{"id": "ru-28", "text": "bhai chaat masala ke 2 carton aur nihari ka 1 carton", "type": "order", "language": "roman_ur", "items": [{"sku": "NF-CHA-50", "qty": 2, "unit": "carton"}, {"sku": "SH-NIH-60", "qty": 1, "unit": "carton"}]}
+{"id": "ru-29", "text": "surf excel chahiye", "type": "order", "language": "roman_ur", "items": [{"sku": "SE-DTG-1KG", "qty": null, "unit": null}], "note": "no amount: the agent asks how many cartons"}
+{"id": "ru-30", "text": "panch carton tapal aur das darjan lifebuoy", "type": "order", "language": "roman_ur", "items": [{"sku": "TP-FAM-190", "qty": 5, "unit": "carton"}, {"sku": "LB-SOP-115", "qty": 10, "unit": "dozen"}]}
+{"id": "ru-31", "text": "wohi pichla order bhej do", "type": "reorder", "language": "roman_ur", "items": []}
+{"id": "ru-32", "text": "same order dobara bhej dein", "type": "reorder", "language": "roman_ur", "items": []}
+{"id": "ru-33", "text": "jo pichli dafa manga tha wohi bhej do", "type": "reorder", "language": "roman_ur", "items": []}
+{"id": "ru-34", "text": "last time wala order repeat kar do", "type": "reorder", "language": "roman_ur", "items": []}
+{"id": "ru-35", "text": "har hafte wala saman bhej do", "type": "reorder", "language": "roman_ur", "items": []}
+{"id": "ru-36", "text": "surf excel ka rate kya hai?", "type": "price_query", "language": "roman_ur", "items": [{"sku": "SE-DTG-1KG", "qty": null, "unit": null}]}
+{"id": "ru-37", "text": "olpers ki qeemat kya hai aaj kal?", "type": "price_query", "language": "roman_ur", "items": [{"sku": "OL-MLK-1L", "qty": null, "unit": null}]}
+{"id": "ru-38", "text": "dalda tail kitne ka hai?", "type": "price_query", "language": "roman_ur", "items": [{"sku": "DL-OIL-1L", "qty": null, "unit": null}]}
+{"id": "ru-39", "text": "lipton aur tapal ka rate batao", "type": "price_query", "language": "roman_ur", "items": [{"sku": "LP-YL-190", "qty": null, "unit": null}, {"sku": "TP-FAM-190", "qty": null, "unit": null}]}
+{"id": "ru-40", "text": "ek carton ketchup kitne ka padega?", "type": "price_query", "language": "roman_ur", "items": [{"sku": "NF-KET-800", "qty": 1, "unit": "carton"}]}
+{"id": "ru-41", "text": "thora kam karo bhai", "type": "negotiate", "language": "roman_ur", "items": []}
+{"id": "ru-42", "text": "surf pe kuch discount do", "type": "negotiate", "language": "roman_ur", "items": [{"sku": "SE-DTG-1KG", "qty": null, "unit": null}]}
+{"id": "ru-43", "text": "last price batao", "type": "negotiate", "language": "roman_ur", "items": []}
+{"id": "ru-44", "text": "itna mehnga? kuch kam kar do", "type": "negotiate", "language": "roman_ur", "items": []}
+{"id": "ru-45", "text": "rate zyada hai bhai, thora kam lagao", "type": "negotiate", "language": "roman_ur", "items": []}
+{"id": "ru-46", "text": "mera khata batao", "type": "khata_query", "language": "roman_ur", "items": []}
+{"id": "ru-47", "text": "kitna baqaya hai mera?", "type": "khata_query", "language": "roman_ur", "items": []}
+{"id": "ru-48", "text": "mera hisaab bhej do", "type": "khata_query", "language": "roman_ur", "items": []}
+{"id": "ru-49", "text": "pichla udhaar kitna reh gaya?", "type": "khata_query", "language": "roman_ur", "items": []}
+{"id": "ru-50", "text": "Salam bhai", "type": "greeting", "language": "roman_ur", "items": []}
+{"id": "ru-51", "text": "AOA", "type": "greeting", "language": "roman_ur", "items": []}
+{"id": "ru-52", "text": "assalam o alaikum", "type": "greeting", "language": "roman_ur", "items": []}
+{"id": "ru-53", "text": "shukriya bhai", "type": "greeting", "language": "roman_ur", "items": []}
+{"id": "ru-54", "text": "haan", "stage": "awaiting_confirm", "type": "confirm", "language": "roman_ur", "items": []}
+{"id": "ru-55", "text": "ji theek hai", "stage": "awaiting_confirm", "type": "confirm", "language": "roman_ur", "items": []}
+{"id": "ru-56", "text": "haan bhej do", "stage": "awaiting_confirm", "type": "confirm", "language": "roman_ur", "items": []}
+{"id": "ru-57", "text": "ok kar do", "stage": "awaiting_confirm", "type": "confirm", "language": "roman_ur", "items": []}
+{"id": "ru-58", "text": "pakka, confirm kar do", "stage": "awaiting_confirm", "type": "confirm", "language": "roman_ur", "items": []}
+{"id": "ru-59", "text": "nahi", "stage": "awaiting_confirm", "type": "cancel", "language": "roman_ur", "items": []}
+{"id": "ru-60", "text": "rehne do bhai", "stage": "awaiting_confirm", "type": "cancel", "language": "roman_ur", "items": []}
+{"id": "ru-61", "text": "abhi nahi chahiye", "stage": "awaiting_confirm", "type": "cancel", "language": "roman_ur", "items": []}
+{"id": "ru-62", "text": "delivery kab tak hogi?", "type": "other", "language": "roman_ur", "items": []}
+{"id": "ru-63", "text": "aap ka godown kahan hai?", "type": "other", "language": "roman_ur", "items": []}
+{"id": "ru-64", "text": "kal dukaan band hai", "type": "other", "language": "roman_ur", "items": []}
+{"id": "ru-65", "text": "bhai aaj jaldi bhejna", "type": "other", "language": "roman_ur", "items": []}
+{"id": "ru-66", "text": "haan", "type": "other", "language": "roman_ur", "items": [], "note": "nothing is waiting, so haan is not a confirm"}
+{"id": "ur-01", "text": "مجھے دو کارٹن سرف ایکسل چاہیے", "type": "order", "language": "ur", "items": [{"sku": "SE-DTG-1KG", "qty": 2, "unit": "carton"}]}
+{"id": "ur-02", "text": "پانچ پیٹی اولپرز دودھ بھیج دیں", "type": "order", "language": "ur", "items": [{"sku": "OL-MLK-1L", "qty": 5, "unit": "peti"}]}
+{"id": "ur-03", "text": "تین کارٹن ڈالڈا اور دو کارٹن ملک پیک", "type": "order", "language": "ur", "items": [{"sku": "DL-OIL-1L", "qty": 3, "unit": "carton"}, {"sku": "NS-MPK-1L", "qty": 2, "unit": "carton"}]}
+{"id": "ur-04", "text": "آدھا کارٹن لپٹن چائے بھیج دیں", "type": "order", "language": "ur", "items": [{"sku": "LP-YL-190", "qty": 0.5, "unit": "carton"}]}
+{"id": "ur-05", "text": "دو درجن لائف بوائے صابن چاہئیں", "type": "order", "language": "ur", "items": [{"sku": "LB-SOP-115", "qty": 2, "unit": "dozen"}]}
+{"id": "ur-06", "text": "ایک کارٹن کیچپ بھیج دیں", "type": "order", "language": "ur", "items": [{"sku": "NF-KET-800", "qty": 1, "unit": "carton"}]}
+{"id": "ur-07", "text": "بریانی مصالحہ ۳ کارٹن", "type": "order", "language": "ur", "items": [{"sku": "NF-BIR-39", "qty": 3, "unit": "carton"}]}
+{"id": "ur-08", "text": "چائے کی پتی ۲ کارٹن بھیج دیں", "type": "order", "language": "ur", "items": [{"sku": "GT-TEA-190", "qty": 2, "unit": "carton"}]}
+{"id": "ur-09", "text": "ٹپال کے چار کارٹن چاہئیں", "type": "order", "language": "ur", "items": [{"sku": "TP-FAM-190", "qty": 4, "unit": "carton"}]}
+{"id": "ur-10", "text": "ڈیڑھ کارٹن سرف بھیج دیں", "type": "order", "language": "ur", "items": [{"sku": "SE-DTG-1KG", "qty": 1.5, "unit": "carton"}]}
+{"id": "ur-11", "text": "کولگیٹ ایک کارٹن اور ہیڈ اینڈ شولڈرز آدھا کارٹن", "type": "order", "language": "ur", "items": [{"sku": "CG-TP-100", "qty": 1, "unit": "carton"}, {"sku": "HS-SHP-185", "qty": 0.5, "unit": "carton"}]}
+{"id": "ur-12", "text": "نہاری مصالحہ ایک کارٹن بھیجیں", "type": "order", "language": "ur", "items": [{"sku": "SH-NIH-60", "qty": 1, "unit": "carton"}]}
+{"id": "ur-13", "text": "سوپر بسکٹ دو کارٹن بھیجیں", "type": "order", "language": "ur", "items": [{"sku": "PF-SPR-6", "qty": 2, "unit": "carton"}]}
+{"id": "ur-14", "text": "لیز چپس کے ۱۰ پیکٹ بھیج دیں", "type": "order", "language": "ur", "items": [{"sku": "LY-CLS-FP", "qty": 10, "unit": null}]}
+{"id": "ur-15", "text": "قورمہ مصالحہ ۲ کارٹن اور تکہ مصالحہ ۱ کارٹن", "type": "order", "language": "ur", "items": [{"sku": "NF-QOR-39", "qty": 2, "unit": "carton"}, {"sku": "NF-TIK-39", "qty": 1, "unit": "carton"}]}
+{"id": "ur-16", "text": "مجھے 2 کارٹن Surf Excel چاہیے", "type": "order", "language": "ur", "items": [{"sku": "SE-DTG-1KG", "qty": 2, "unit": "carton"}], "note": "English brand in Latin letters inside Urdu script is still ur"}
+{"id": "ur-17", "text": "Olpers کی 3 پیٹی بھیج دیں", "type": "order", "language": "ur", "items": [{"sku": "OL-MLK-1L", "qty": 3, "unit": "peti"}]}
+{"id": "ur-18", "text": "اچار ایک پیٹی بھیج دیں", "type": "order", "language": "ur", "items": [{"sku": "NF-PIC-1000", "qty": 1, "unit": "peti"}]}
+{"id": "ur-19", "text": "صوفی تیل ۵ لیٹر ایک کارٹن", "type": "order", "language": "ur", "items": [{"sku": "SF-OIL-5L", "qty": 1, "unit": "carton"}]}
+{"id": "ur-20", "text": "ایک کارٹن چاٹ مصالحہ اور دو درجن کولگیٹ", "type": "order", "language": "ur", "items": [{"sku": "NF-CHA-50", "qty": 1, "unit": "carton"}, {"sku": "CG-TP-100", "qty": 2, "unit": "dozen"}]}
+{"id": "ur-21", "text": "انڈے والے بسکٹ تین کارٹن", "type": "order", "language": "ur", "items": [{"sku": "GT-BIS-FP", "qty": 3, "unit": "carton"}]}
+{"id": "ur-22", "text": "مکئی کا آٹا دو کارٹن چاہیے", "type": "order", "language": "ur", "items": [{"sku": "RF-CF-300", "qty": 2, "unit": "carton"}]}
+{"id": "ur-23", "text": "وہی پچھلا آرڈر بھیج دیں", "type": "reorder", "language": "ur", "items": []}
+{"id": "ur-24", "text": "پچھلی دفعہ والا آرڈر دوبارہ بھیج دیں", "type": "reorder", "language": "ur", "items": []}
+{"id": "ur-25", "text": "جو پچھلے ہفتے منگوایا تھا وہی بھیج دیں", "type": "reorder", "language": "ur", "items": []}
+{"id": "ur-26", "text": "سرف ایکسل کا ریٹ کیا ہے؟", "type": "price_query", "language": "ur", "items": [{"sku": "SE-DTG-1KG", "qty": null, "unit": null}]}
+{"id": "ur-27", "text": "اولپرز دودھ کی قیمت کیا ہے؟", "type": "price_query", "language": "ur", "items": [{"sku": "OL-MLK-1L", "qty": null, "unit": null}]}
+{"id": "ur-28", "text": "ڈالڈا تیل کتنے کا ہے؟", "type": "price_query", "language": "ur", "items": [{"sku": "DL-OIL-1L", "qty": null, "unit": null}]}
+{"id": "ur-29", "text": "تھوڑا کم کریں بھائی", "type": "negotiate", "language": "ur", "items": []}
+{"id": "ur-30", "text": "سرف پر کچھ رعایت دیں", "type": "negotiate", "language": "ur", "items": [{"sku": "SE-DTG-1KG", "qty": null, "unit": null}]}
+{"id": "ur-31", "text": "آخری قیمت بتائیں", "type": "negotiate", "language": "ur", "items": []}
+{"id": "ur-32", "text": "میرا کھاتہ بتائیں", "type": "khata_query", "language": "ur", "items": []}
+{"id": "ur-33", "text": "میرا کتنا ادھار باقی ہے؟", "type": "khata_query", "language": "ur", "items": []}
+{"id": "ur-34", "text": "میرا حساب بھیج دیں", "type": "khata_query", "language": "ur", "items": []}
+{"id": "ur-35", "text": "السلام علیکم", "type": "greeting", "language": "ur", "items": []}
+{"id": "ur-36", "text": "السلام علیکم بھائی", "type": "greeting", "language": "ur", "items": []}
+{"id": "ur-37", "text": "شکریہ", "type": "greeting", "language": "ur", "items": []}
+{"id": "ur-38", "text": "ہاں", "stage": "awaiting_confirm", "type": "confirm", "language": "ur", "items": []}
+{"id": "ur-39", "text": "جی ٹھیک ہے", "stage": "awaiting_confirm", "type": "confirm", "language": "ur", "items": []}
+{"id": "ur-40", "text": "ہاں بھیج دیں", "stage": "awaiting_confirm", "type": "confirm", "language": "ur", "items": []}
+{"id": "ur-41", "text": "نہیں", "stage": "awaiting_confirm", "type": "cancel", "language": "ur", "items": []}
+{"id": "ur-42", "text": "رہنے دیں", "stage": "awaiting_confirm", "type": "cancel", "language": "ur", "items": []}
+{"id": "ur-43", "text": "ڈیلیوری کب تک ہوگی؟", "type": "other", "language": "ur", "items": []}
+{"id": "ur-44", "text": "کل دکان بند ہے", "type": "other", "language": "ur", "items": []}
+{"id": "mx-01", "text": "bhai مجھے 2 carton surf excel chahiye", "type": "order", "language": "mixed", "items": [{"sku": "SE-DTG-1KG", "qty": 2, "unit": "carton"}]}
+{"id": "mx-02", "text": "salam bhai, دو کارٹن ڈالڈا bhej do", "type": "order", "language": "mixed", "items": [{"sku": "DL-OIL-1L", "qty": 2, "unit": "carton"}]}
+{"id": "mx-03", "text": "olpers 3 peti اور lipton ایک کارٹن bhejna", "type": "order", "language": "mixed", "items": [{"sku": "OL-MLK-1L", "qty": 3, "unit": "peti"}, {"sku": "LP-YL-190", "qty": 1, "unit": "carton"}]}
+{"id": "mx-04", "text": "کیچپ 1 carton aur achar ek peti", "type": "order", "language": "mixed", "items": [{"sku": "NF-KET-800", "qty": 1, "unit": "carton"}, {"sku": "NF-PIC-1000", "qty": 1, "unit": "peti"}]}
+{"id": "mx-05", "text": "chai patti دو کارٹن bhej do", "type": "order", "language": "mixed", "items": [{"sku": "GT-TEA-190", "qty": 2, "unit": "carton"}]}
+{"id": "mx-06", "text": "lifebuoy 2 darjan بھیج دیں", "type": "order", "language": "mixed", "items": [{"sku": "LB-SOP-115", "qty": 2, "unit": "dozen"}]}
+{"id": "mx-07", "text": "biryani masala تین کارٹن aur tikka ek carton", "type": "order", "language": "mixed", "items": [{"sku": "NF-BIR-39", "qty": 3, "unit": "carton"}, {"sku": "NF-TIK-39", "qty": 1, "unit": "carton"}]}
+{"id": "mx-08", "text": "wohi pichla order بھیج دیں", "type": "reorder", "language": "mixed", "items": []}
+{"id": "mx-09", "text": "surf ka rate کیا ہے؟", "type": "price_query", "language": "mixed", "items": [{"sku": "SE-DTG-1KG", "qty": null, "unit": null}]}
+{"id": "mx-10", "text": "thora kam کریں bhai", "type": "negotiate", "language": "mixed", "items": []}
+{"id": "mx-11", "text": "mera khata کتنا ہے؟", "type": "khata_query", "language": "mixed", "items": []}
+{"id": "mx-12", "text": "AOA بھائی kaise hain", "type": "greeting", "language": "mixed", "items": []}
+{"id": "mx-13", "text": "haan جی bhej do", "stage": "awaiting_confirm", "type": "confirm", "language": "mixed", "items": []}
+{"id": "mx-14", "text": "nahi رہنے دیں", "stage": "awaiting_confirm", "type": "cancel", "language": "mixed", "items": []}
+{"id": "mx-15", "text": "delivery kab تک ہوگی؟", "type": "other", "language": "mixed", "items": []}
+{"id": "menu-01", "text": "1", "stage": "menu", "type": "reorder", "language": null, "items": [], "note": "after a reply that offered *1* to repeat the last order"}
+{"id": "menu-02", "text": "۱", "stage": "menu", "type": "reorder", "language": null, "items": [], "note": "the same, typed with an Urdu digit"}

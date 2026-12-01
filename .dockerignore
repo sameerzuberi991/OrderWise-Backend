@@ -1,0 +1,21 @@
+# Keep the build context small and secrets out of the image.
+.env
+.env.*
+!.env.example
+.venv/
+.git/
+node_modules/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+uploads/
+tests/
+test/
+docs/
+plans/
+submission docs/
+routes/
+services/
+*.js
+package*.json

@@ -31,6 +31,10 @@ FORBIDDEN = {
     "app/whatsapp/replies.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.whatsapp.service", "app.routers"},
     "app/whatsapp/prompts.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.whatsapp.service",
                                                                         "app.whatsapp.menu", "app.routers"},
+    "app/whatsapp/templates.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.whatsapp.service", "app.routers"},
+    # Messages we start: the session and the sender, like the service, but never the service itself.
+    "app/whatsapp/outreach.py": WEB | SQL | REDIS | HTTP | LLM | {"app.db", "app.models", "app.whatsapp.repository",
+                                                                  "app.whatsapp.service", "app.routers"},
     "app/whatsapp/repository.py": WEB | REDIS | HTTP | LLM | {"app.whatsapp.service", "app.routers"},
     "app/whatsapp/session.py": WEB | SQL | HTTP | LLM | {"app.db", "app.whatsapp.service",
                                                          "app.whatsapp.repository", "app.routers"},

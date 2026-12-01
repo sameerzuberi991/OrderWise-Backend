@@ -35,7 +35,11 @@ def no_groq(monkeypatch):
     stubs llm.complete_json itself."""
     def refuse():
         raise llm.LLMError("Groq is not called from tests")
+
+    def refuse_claude():
+        raise llm.LLMError("Claude is not called from tests")
     monkeypatch.setattr(llm, "get_client", refuse)
+    monkeypatch.setattr(llm, "get_claude_client", refuse_claude)
 
 
 @pytest.fixture(autouse=True)

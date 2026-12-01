@@ -1,0 +1,7 @@
+# HTTPS in front of the API, with a free Let's Encrypt certificate that Caddy
+# gets and renews by itself. DOMAIN must point at this server, for example the
+# EC2 Elastic IP written as 13-232-10-5.sslip.io (no domain purchase needed).
+# Meta's webhook URL is then https://DOMAIN/webhook
+{$DOMAIN} {
+	reverse_proxy api:8000
+}

@@ -7,6 +7,10 @@ os.environ.update({
     "DATABASE_URL": "sqlite://",
     "CELERY_EAGER": "true",
     "GROQ_API_KEY": "",  # never call Groq from tests, even with a key in .env
+    "ANTHROPIC_API_KEY": "",        # ... nor Claude
+    "LLM_PROVIDERS": "groq",
+    "WHATSAPP_TOKEN": "",           # ... nor Meta: send_message stays the stand-in
+    "WHATSAPP_PHONE_NUMBER_ID": "",
     "JWT_SECRET": "test-secret-test-secret-test-secret-0000",
     "UPLOAD_DIR": tempfile.mkdtemp(prefix="orderwise-uploads-"),
 })

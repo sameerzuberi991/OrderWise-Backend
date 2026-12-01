@@ -1,16 +1,22 @@
-# Local services for development. Supabase stays the shared database; this is
-# for working offline or without touching shared data.
+# Local services for development, and the whole app for the demo server.
+# Supabase stays the shared database; the local Postgres is for working offline.
 #
-#   docker compose up -d redis        # Redis only (Celery broker + WhatsApp sessions)
-#   docker compose up -d              # Redis + a local Postgres with pgvector
+#   docker compose up -d redis                       # Redis only (Celery broker + WhatsApp sessions)
+#   docker compose up -d                             # Redis + a local Postgres with pgvector
+#   docker compose --profile app up -d --build       # + the API and the Celery worker (reads .env)
+#   DOMAIN=x.sslip.io docker compose --profile app --profile https up -d --build   # + HTTPS (deploy/Caddyfile)
 #
 # Local Postgres: apply the schema once, then seed:
 #   docker compose exec -T db psql -U orderwise -d orderwise < schema.sql
 #   python -m app.seed
+#
+# Ports are bound to 127.0.0.1 so Redis, Postgres and the bare API are never open
+# to the internet on a server; Caddy (or a tunnel) is the only public way in.
 services:
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:6379:6379"]
+    restart: unless-stopped
 
   db:
     image: pgvector/pgvector:pg16
@@ -18,8 +24,49 @@ services:
       POSTGRES_USER: orderwise
       POSTGRES_PASSWORD: orderwise
       POSTGRES_DB: orderwise
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: ["orderwise_pg:/var/lib/postgresql/data"]
+
+  api:
+    profiles: ["app"]
+    build: .
+    image: orderwise-backend
+    env_file: .env
+    environment: &app_env
+      REDIS_URL: redis://redis:6379/0   # the redis service above
+      CELERY_EAGER: "false"             # messages are handled by the worker
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["orderwise_uploads:/app/uploads"]
+    depends_on: [redis]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    profiles: ["app"]
+    build: .                 # the same image as the API (the second build is all cache)
+    image: orderwise-backend
+    command: celery -A app.celery_app worker --loglevel=info --concurrency=2
+    env_file: .env
+    environment: *app_env
+    volumes: ["orderwise_uploads:/app/uploads"]   # invoice OCR reads the photos the API saved
+    depends_on: [redis, api]
+    restart: unless-stopped
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2
+    environment:
+      DOMAIN: ${DOMAIN:-}
+    ports: ["80:80", "443:443"]
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
+    depends_on: [api]
+    restart: unless-stopped
 
 volumes:
   orderwise_pg:
+  orderwise_uploads:
+  caddy_data:

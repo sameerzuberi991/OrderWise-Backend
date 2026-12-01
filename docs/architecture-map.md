@@ -42,7 +42,7 @@ Evaluation **Mon 7 Dec 2026** Mapped **29 Nov 2026** · Updated **29 Nov 2026** 
 
 One FastAPI app holds all three modules. Anything slow (LLM calls, OCR, the daily reminder run) goes to a Celery worker that imports the same code, so the webhook can answer Meta straight away.
 
-Meta is the only way in from WhatsApp, and `send_message()` is the only way out. The worker runs the same module code as the API, so it calls Claude and Meta too (reminders, OCR clean-up). The Node prototype now serves only the old WhatsApp bot, from the same database, until Unaiza ports it.
+Meta is the only way in from WhatsApp, and `send_message()` is the only way out. The worker runs the same module code as the API, so it calls Claude and Meta too (reminders, OCR clean-up). The WhatsApp agent was ported to FastAPI on 30 Nov – 1 Dec; the Node prototype is no longer used by the web app.
 
 02
 
@@ -178,15 +178,15 @@ Example: the trace behind that decision
 
 #### send_message
 
-UnaizaFake
+UnaizaBuilt
 
-`send_message(phone: str, text: str | None = None, template: Template | None = None) → SendResult`. Exactly one of `text` or `template`. Free text only works within 24 hours of the retailer's last message; reminders always use a template.
+`send_message(phone: str, text: str | None = None, template: Template | None = None) → SendResult`. Exactly one of `text` or `template`. Free text only works within 24 hours of the retailer's last message. For messages we start, use `outreach.send_proactive(retailer, template, text=None, decision=None)`: it skips shops without opt-in and picks free text or the template from `last_inbound_at` (G9).
 
-| Template.name | str | Approved Meta template, e.g. `reorder_reminder` |
+| Template.name | str | Approved Meta template, defined in `app/whatsapp/templates.py`: `reorder_reminder` or `offer` |
 | --- | --- | --- |
 | Template.language | str | `en` or `ur` |
 | Template.params | str\[\] | Fills `{{1}} {{2}}…` in order |
-| SendResult | ok · provider · message_id · error | `provider` is `fake` until the Meta call lands |
+| SendResult | ok · provider · message_id · error | `provider` is `meta`, or `fake` in development without `WHATSAPP_TOKEN`. A failed send returns `ok=false` with Meta's error; it never raises |
 
 #### New internal types
 
@@ -462,7 +462,7 @@ Meta*→*/webhook*→*Redis queue*→*process_inbound*→*understand*→*resolve
    redis
 
    wa:conv:{phone} · stage=awaiting_confirm · 24h
-9. Unaiza`send_message(phone, text=reply) → SendResult`externalFake
+9. Unaiza`send_message(phone, text=reply) → SendResult`externalBuilt
 
    Free text is allowed because the retailer has just written to us.
 10. Sameer`place_order(db, retailer_id, items: list[DecisionItem], source, trace_id) → Order`syncPlanned
@@ -570,9 +570,9 @@ beat*→*daily_reminders*→*predict_reorder*→*decide*→*send_message(templat
    example
 
    "Aap aam tor par har 9 din baad Surf Excel mangwate hain. Aakhri order 8 din pehle tha."
-5. Unaiza`send_message(phone, template=Template("reorder_reminder", "ur", [name, product, qty, offer])) → SendResult`externalFake
+5. Unaiza`send_proactive(retailer, templates.reorder_reminder(shop, decision, language), decision=decision) → SendResult | None`externalBuilt
 
-   A template, because the retailer may not have written to us in the last 24 hours. Meta must approve it first, so start that now.
+   A template, because the retailer may not have written to us in the last 24 hours: its parameters are the shop, the order lines in pieces and the total (changed 1 Dec from `[name, product, qty, offer]`, since Meta rejects an empty parameter). `None` means the shop hasn't opted in. With `decision`, the conversation waits for "haan" on that quote. Meta must approve the template first: `scripts/meta_templates.py`.
 6. Faizan`save_reminder(db, prediction, result, trace_id) → None`SQLNew
 
    Saves the reminder with status `sent` or `failed`. If the retailer replies "haan", the conversation picks up at F1 step 10 with the reminder's Decision as the pending one.
@@ -691,7 +691,7 @@ POST /me/invoices*→*process_invoice*→*extract_lines*→*match + reconcile*�
    invoice_linesinvoices
 4. SameerUnaiza`match_product(db, description, k=1) → list[ProductMatch]`pgvectorPlanned
 
-   The same matcher as the WhatsApp side, so "SURF EXL 1KG" on a bill finds product 14. It returns a list, best first (empty when nothing is embedded), as in F1 step 5; built on the WhatsApp side.
+   The same matcher as the WhatsApp side, so "SURF EXL 1KG" on a bill finds product 14. It returns a list, best first (empty when nothing is embedded), as in F1 step 5. Built on the WhatsApp side (`app/whatsapp/repository.py`, intfloat/multilingual-e5-small, 384 dimensions); using it for invoice lines is Sameer's step.
 
    tables
 
@@ -756,7 +756,7 @@ Every HTTP route the FYP-I demo needs. Retailer routes live under `/me` (decided
 
 ## Background jobs and Redis
 
-`CELERY_EAGER=true` today runs every job inline, so nothing needs Redis until Unaiza starts a worker. Keep it that way in tests.
+`CELERY_EAGER=true` runs every job inline, so nothing needs a worker (tests keep it that way). With `CELERY_EAGER=false`, start a worker (`--pool=solo` on Windows); on the server, `docker compose --profile app` runs one (`docs/whatsapp-setup.md` §3, §5). The WhatsApp conversation always needs Redis.
 
 | Celery task | Runs when | Owner |
 | --- | --- | --- |
@@ -784,7 +784,7 @@ Both backends run on the same database while this happens. Retire each Node file
 | --- | --- | --- | --- |
 | `routes/webhook.js` | `app/routers/whatsapp.py`, `app/whatsapp/service.py` | Meta only (WaSender is dropped), signature check, reply at once and queue the work | Unaiza · **Done 30 Nov** |
 | `services/conversation.js` | `app/whatsapp/menu.py` | Becomes the fallback when Groq is down; tests move to pytest | Unaiza · **Done 30 Nov** |
-| `services/whatsapp.js` | `app/whatsapp/sender.py` | Exists as a fake; the Meta Cloud API call goes in its body | Unaiza |
+| `services/whatsapp.js` | `app/whatsapp/sender.py` | The Meta Cloud API call (Graph API v26.0; the Node file's v20.0 was removed by Meta on 24 Sep 2026) | Unaiza · **Done 1 Dec** |
 | `services/reorder.js` | `app/engine/reorder.py` | "Most ordered" becomes a gap-based prediction with an explanation | Faizan |
 | `routes/orders.js` | `app/routers/orders.py` | Records the price at order time, the source and trace_id, and the khata debit on fulfil | Sameer · **Done 29 Nov** |
 | `routes/inventory.js` | `app/routers/inventory.py` | Adds price_floor, category and pack_size, with the floor ≤ price check | Sameer · **Done 29 Nov** |
