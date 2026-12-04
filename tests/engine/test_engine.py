@@ -1,5 +1,5 @@
 """The whole Engine with in-memory fakes: no database, no network, a fixed clock."""
-from datetime import timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -7,6 +7,7 @@ import pytest
 from app.contracts import DecisionAction, Intent, IntentItem, Language, RetailerContext
 from app.engine import Engine, InvalidQuantity, UnresolvedItem, UnsupportedIntent
 from app.engine.explain import TemplateExplainer
+from app.engine.types import OrderLine
 from tests.engine.builders import NOW, offer, product
 from tests.engine.fakes import InMemoryStore, RecordingSink
 
@@ -132,6 +133,60 @@ def test_available_offers_lists_only_usable_offers_ending_soonest_first():
     assert [l.offer.id for l in listings] == [8, 9, 7]
     assert [p.id for p in listings[0].products] == [21]
     assert sink.saved == []  # listing offers decides nothing, so it leaves no trace
+
+
+# ---------------------------------------------------------------- reorder suggestions
+PKT = timezone(timedelta(hours=5))
+
+
+def purchases(product_id, *days, qty):
+    return [OrderLine(order_id=i, product_id=product_id, qty=qty,
+                      ordered_at=datetime.fromisoformat(day).replace(hour=11, tzinfo=PKT))
+            for i, day in enumerate(days, start=1)]
+
+
+HISTORY = (purchases(21, "2026-11-03", "2026-11-10", "2026-11-17", "2026-11-24", qty=48)     # due 1 Dec
+           + purchases(14, "2026-11-06", "2026-11-16", "2026-11-26", qty=24)                 # due 6 Dec
+           + purchases(40, "2026-11-05", "2026-11-12", "2026-11-19", qty=6))                 # inactive
+
+
+def suggestion_engine():
+    store = InMemoryStore(products=(product(), TEA, product(id=40, name="Old Soap", active=False)),
+                          history=HISTORY)
+    sink = RecordingSink()
+    return Engine(store=store, explainer=TemplateExplainer(), traces=sink, clock=lambda: NOW), sink
+
+
+def test_suggestions_come_soonest_due_first_and_skip_what_cannot_be_ordered():
+    engine, _ = suggestion_engine()
+    suggestions = engine.reorder_suggestions(SHOP)  # today is 1 Dec in Karachi
+    assert [(s.product.id, s.prediction.usual_qty, s.prediction.next_due_on) for s in suggestions] == [
+        (21, 48, date(2026, 12, 1)), (14, 24, date(2026, 12, 6))]
+    assert [s.explanation for s in suggestions] == [
+        "You usually order Tapal Danedar 190g every 7 days, about 48 at a time. "
+        "Last ordered 7 days ago, so you may run out today.",
+        "You usually order Surf Excel 1kg every 10 days, about 24 at a time. "
+        "Last ordered 5 days ago, so you may run out around 6 Dec."]
+    assert len(engine.reorder_suggestions(SHOP, limit=1)) == 1
+
+
+def test_each_suggestion_is_a_traced_decision_and_a_refresh_reuses_it():
+    engine, sink = suggestion_engine()
+    first = engine.reorder_suggestions(SHOP)
+    again = engine.reorder_suggestions(SHOP)
+
+    assert [s.trace_id for s in again] == [s.trace_id for s in first]
+    assert len(sink.saved) == 2  # one per suggestion, not per page load
+    tea = sink.get(first[0].trace_id)
+    assert (tea.kind.value, tea.action, tea.retailer_id) == ("engine", "send_reminder", 3)
+    assert tea.rules_fired == ["reorder_pattern:21:4x:7d", "reorder_due:21:2026-12-01"]
+    assert tea.inputs["purchases"][0] == {"on": "2026-11-03", "qty": 48}
+    assert tea.explanation == first[0].explanation
+
+
+def test_no_history_means_no_suggestions():
+    engine, _, _ = make_engine()
+    assert engine.reorder_suggestions(SHOP) == []
 
 
 # ---------------------------------------------------------------- what decide() accepts

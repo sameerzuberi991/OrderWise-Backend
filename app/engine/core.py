@@ -13,20 +13,27 @@ explanation is written (that becomes an LLM call):
 """
 import time
 import uuid
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
 from app.contracts import (AppliedOffer, Decision, DecisionAction, DecisionItem, DecisionTrace, Intent, IntentType,
-                           RetailerContext, TraceKind)
+                           Language, RetailerContext, TraceKind)
 from app.engine import rules
-from app.engine.ports import Clock, EngineStore, Explainer, TraceSink, utc_now
+from app.engine.ports import PKT, Clock, EngineStore, Explainer, TraceSink, utc_now
 from app.engine.pricing import offer_beneficiaries, price_basket
-from app.engine.types import BasketPricing, EngineFacts, LineInput, OfferListing, PricingContext
+from app.engine.reorder import (LAPSED_AFTER_GAPS, MIN_PURCHASES, REMIND_DAYS_BEFORE, predict_reorder,
+                                purchases_by_day)
+from app.engine.types import (BasketPricing, EngineFacts, LineInput, OfferListing, OrderLine, PricingContext,
+                              ProductFacts, ReorderPrediction, Suggestion)
 
 # The intent types decide() prices. Everything else (confirm, cancel, greeting,
 # khata_query, other) is routed elsewhere by the WhatsApp agent.
 HANDLED_INTENTS = frozenset({IntentType.order, IntentType.reorder, IntentType.price_query, IntentType.negotiate})
 PIECE_UNITS = frozenset({None, "piece", "pieces"})
+HISTORY_DAYS = 120  # how far back reorder prediction looks
+# Fixed namespace for suggestion trace ids. Never change it: existing trace ids depend on it.
+SUGGESTION_NAMESPACE = uuid.UUID("6f1c2a4e-8b0d-4c57-9a2e-3d7f5b1e9c40")
 
 
 class EngineError(Exception):
@@ -92,6 +99,72 @@ class Engine:
                     if (found := offer_beneficiaries(offer, products, ctx))]
         # Ending soonest first, open-ended last.
         return sorted(listings, key=lambda l: (l.offer.ends_at is None, l.offer.ends_at or now, l.offer.id))
+
+    def reorder_suggestions(self, retailer: RetailerContext, limit: int = 4) -> list[Suggestion]:
+        """What the retailer will probably need soon, soonest due first, for the dashboard.
+
+        Each suggestion is a decision with a saved trace. Its id is derived from
+        (retailer, product, predicted due date), so refreshing the page reuses the
+        same trace instead of writing a new one; when the retailer reorders and the
+        due date moves, that is a new decision and gets a new trace. The caller
+        commits. Worded in English, the web app's language.
+        """
+        now = self._clock()
+        today = now.astimezone(PKT).date()
+        history = self._store.order_history(retailer.retailer_id, since=now - timedelta(days=HISTORY_DAYS))
+        predictions = predict_reorder(history, today)
+        if not predictions:
+            return []
+        facts = self._store.pricing_facts([p.product_id for p in predictions], retailer.segment, now)
+
+        suggestions: list[Suggestion] = []
+        for prediction in predictions:
+            product = facts.products.get(prediction.product_id)
+            if product is None or not product.active or product.stock <= 0:
+                continue  # never suggest what cannot be ordered
+            trace_id = uuid.uuid5(SUGGESTION_NAMESPACE, f"{retailer.retailer_id}:{product.id}:"
+                                                        f"{prediction.next_due_on.isoformat()}")
+            trace = self._traces.get(trace_id) or self._new_suggestion(trace_id, retailer, prediction, product,
+                                                                       history, today)
+            suggestions.append(Suggestion(prediction, product, trace.explanation, trace_id))
+            if len(suggestions) == limit:
+                break
+        return suggestions
+
+    def _new_suggestion(self, trace_id: uuid.UUID, retailer: RetailerContext, prediction: ReorderPrediction,
+                        product: ProductFacts, history: list[OrderLine], today: date) -> DecisionTrace:
+        started = time.perf_counter()
+        purchases = purchases_by_day(line for line in history if line.product_id == product.id)[product.id]
+        trace = DecisionTrace(
+            id=trace_id, kind=TraceKind.engine, action=DecisionAction.send_reminder.value,
+            retailer_id=retailer.retailer_id,
+            inputs={
+                "retailer": {"id": retailer.retailer_id, "segment": retailer.segment},
+                "today": today.isoformat(),
+                "product": {"id": product.id, "name": product.name, "active": product.active,
+                            "stock": product.stock},
+                "purchases": [{"on": day.isoformat(), "qty": qty} for day, qty in sorted(purchases.items())],
+                "policy": {"min_purchases": MIN_PURCHASES, "remind_days_before": REMIND_DAYS_BEFORE,
+                           "lapsed_after_gaps": LAPSED_AFTER_GAPS, "history_days": HISTORY_DAYS},
+            },
+            rules_fired=[rules.reorder_pattern(product.id, prediction.purchases, prediction.median_gap_days),
+                         rules.reorder_due(product.id, prediction.next_due_on)],
+            outcome={
+                "action": DecisionAction.send_reminder.value,
+                "today": today.isoformat(),
+                "prediction": {"product_id": product.id, "name": product.name, "purchases": prediction.purchases,
+                               "median_gap_days": prediction.median_gap_days, "usual_qty": prediction.usual_qty,
+                               "last_ordered_on": prediction.last_ordered_on.isoformat(),
+                               "next_due_on": prediction.next_due_on.isoformat(),
+                               "remind_on": prediction.remind_on.isoformat()},
+            })
+        explanation = self._explainer.explain(trace, Language.en)
+        trace = trace.model_copy(update={
+            "explanation": explanation.text, "model": explanation.model,
+            "prompt_version": explanation.prompt_version,
+            "latency_ms": round((time.perf_counter() - started) * 1000)})
+        self._traces.save_once(trace)
+        return trace
 
 
 # ---------------------------------------------------------------- intake

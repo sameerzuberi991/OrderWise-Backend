@@ -3,11 +3,9 @@ retailer, and reorder suggestions. Each comes with a plain-language explanation.
 The function signatures and returned shapes are what the dashboard is built on.
 
 Offers come from `Engine.available_offers`, so the dashboard lists exactly the
-offers WhatsApp would apply. STAND-IN FOR NOW: suggestions still use the
-prototype's rule (most-ordered products at their usual quantity) until
-reorder prediction lands.
+offers WhatsApp would apply. Suggestions come from `Engine.reorder_suggestions`:
+when each product is likely to run out, from the gaps between past orders.
 """
-from collections import defaultdict
 from datetime import datetime
 
 from pydantic import BaseModel
@@ -17,7 +15,6 @@ from app.contracts import Money, RetailerContext
 from app.engine.explain import describe_offer
 from app.engine.types import OfferListing
 from app.engine.wiring import build_engine
-from app.services.orders import load_orders
 
 
 class OfferView(BaseModel):
@@ -35,12 +32,12 @@ class OfferView(BaseModel):
 class ReorderSuggestion(BaseModel):
     product_id: int
     name: str
-    unit_price: Money
-    quantity: int
-    times_ordered: int
+    unit_price: Money            # today's list price; offers are applied when the order is priced
+    quantity: int                # the usual quantity, in pieces
+    times_ordered: int           # separate days it was bought
     last_ordered_at: datetime
     explanation: str
-    trace_id: str | None = None  # set once suggestions are logged as decisions
+    trace_id: str | None = None
 
 
 def _applies_to(listing: OfferListing) -> str:
@@ -64,24 +61,10 @@ def offers_for(db: Session, retailer: RetailerContext) -> list[OfferView]:
 
 
 def reorder_suggestions(db: Session, retailer: RetailerContext, limit: int = 4) -> list[ReorderSuggestion]:
-    stats: dict[int, dict] = defaultdict(lambda: {"qty": 0, "orders": 0, "last": None, "product": None})
-    for order in load_orders(db, retailer_id=retailer.retailer_id):
-        for item in order.items:
-            s = stats[item.product_id]
-            s["qty"] += item.quantity
-            s["orders"] += 1
-            s["product"] = item.product
-            if s["last"] is None or order.created_at > s["last"]:
-                s["last"] = order.created_at
-
-    ranked = sorted((s for s in stats.values() if s["product"].active),
-                    key=lambda s: (-s["qty"], s["product"].name))[:limit]
-    out = []
-    for s in ranked:
-        usual = max(1, round(s["qty"] / s["orders"]))
-        out.append(ReorderSuggestion(
-            product_id=s["product"].id, name=s["product"].name, unit_price=s["product"].unit_price,
-            quantity=usual, times_ordered=s["orders"], last_ordered_at=s["last"],
-            explanation=(f"You have ordered this {s['orders']} time{'s' if s['orders'] != 1 else ''}, "
-                         f"usually {usual} at a time. Last ordered {s['last']:%d %b}.")))
-    return out
+    """Up to `limit` products the retailer will probably need soon, soonest due first.
+    Saves a trace for each new suggestion into `db`: the caller commits."""
+    return [ReorderSuggestion(
+        product_id=s.product.id, name=s.product.name, unit_price=s.product.list_price,
+        quantity=s.prediction.usual_qty, times_ordered=s.prediction.purchases,
+        last_ordered_at=s.prediction.last_ordered_at, explanation=s.explanation, trace_id=str(s.trace_id))
+        for s in build_engine(db).reorder_suggestions(retailer, limit=limit)]

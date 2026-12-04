@@ -4,6 +4,7 @@ Every step the engine takes is recorded as a short rule id, in order, in the
 decision trace. The explanation is worded from these ids, and the FYP-II
 evaluation checks explanations against them, so the ids are built only here.
 """
+from datetime import date
 from enum import StrEnum
 
 
@@ -28,6 +29,15 @@ class Pick(StrEnum):
     """How a chosen offer won its place."""
     BEST_SINGLE = "best_single"
     STACKED = "stacked"
+
+
+def reorder_pattern(product_id: int, purchases: int, gap_days: int) -> str:
+    """Bought on `purchases` separate days, usually every `gap_days` days."""
+    return f"reorder_pattern:{product_id}:{purchases}x:{gap_days}d"
+
+
+def reorder_due(product_id: int, due_on: date) -> str:
+    return f"reorder_due:{product_id}:{due_on.isoformat()}"
 
 
 def qty_defaulted(product_id: int) -> str:

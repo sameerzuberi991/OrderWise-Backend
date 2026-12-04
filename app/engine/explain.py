@@ -12,6 +12,7 @@ Urdu-script (`ur`) and mixed messages get the Roman Urdu wording for now;
 the Claude explainer will reply in the retailer's own script.
 """
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from app.contracts import DecisionTrace, Language
@@ -84,14 +85,41 @@ def describe_offer(offer: OfferFacts, applies_to: str, *, targets_one_product: b
     if offer.segment:
         parts.append(f"because you are a {offer.segment} retailer")
     if offer.ends_at:
-        parts.append(f"until {offer.ends_at.astimezone(PKT):%d %b}")
+        parts.append(f"until {_day(offer.ends_at.astimezone(PKT).date())}")
     return " ".join(parts) + "."
+
+
+def _day(value: date) -> str:
+    """'3 Dec'."""
+    return f"{value.day} {value:%b}"
+
+
+def _explain_reorder(outcome: dict, language: Language) -> str:
+    """'You usually order X every 7 days, about 12 at a time. Last ordered 5 days ago,
+    so you may run out around 3 Dec.' Worded from the trace's prediction only."""
+    p = outcome["prediction"]
+    today = date.fromisoformat(outcome["today"])
+    last, due = date.fromisoformat(p["last_ordered_on"]), date.fromisoformat(p["next_due_on"])
+    ago = (today - last).days
+    if language is Language.en:
+        when = "today" if ago == 0 else "yesterday" if ago == 1 else f"{ago} days ago"
+        run_out = ("you may be running low already" if due < today else
+                   "you may run out today" if due == today else f"you may run out around {_day(due)}")
+        return (f"You usually order {p['name']} every {p['median_gap_days']} days, about {p['usual_qty']} "
+                f"at a time. Last ordered {when}, so {run_out}.")
+    when = "aaj" if ago == 0 else "kal" if ago == 1 else f"{ago} din pehle"
+    run_out = ("stock khatam hone wala hai" if due < today else
+               "aaj stock khatam ho sakta hai" if due == today else f"{_day(due)} tak stock khatam ho sakta hai")
+    return (f"Aap aam tor par har {p['median_gap_days']} din baad {p['name']} mangwate hain, takreeban "
+            f"{p['usual_qty']}. Aakhri order {when} kiya tha, is liye {run_out}.")
 
 
 class TemplateExplainer:
     def explain(self, trace: DecisionTrace, language: Language) -> Explanation:
-        words = _EN if language is Language.en else _ROMAN_UR
         outcome = trace.outcome
+        if "prediction" in outcome:
+            return Explanation(text=_explain_reorder(outcome, language), model=None, prompt_version=PROMPT_VERSION)
+        words = _EN if language is Language.en else _ROMAN_UR
         lines, skipped = outcome["lines"], outcome["skipped"]
         parts: list[str] = []
 

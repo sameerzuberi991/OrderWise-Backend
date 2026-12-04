@@ -12,11 +12,12 @@ from contextlib import AbstractContextManager
 from datetime import datetime, timezone
 
 from sqlalchemy import Select, and_, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models
 from app.contracts import DecisionTrace
-from app.engine.types import EngineFacts, OfferFacts, ProductFacts
+from app.engine.types import EngineFacts, OfferFacts, OrderLine, ProductFacts
 
 log = logging.getLogger("orderwise.engine")
 
@@ -96,17 +97,47 @@ class SqlEngineStore:
             products = {row.id: _product(row) for row in session.scalars(query.order_by(Product.id))}
         return EngineFacts(products=products, offers=offers)
 
+    def order_history(self, retailer_id: int, since: datetime) -> list[OrderLine]:
+        Order, OrderItem = models.Order, models.OrderItem
+        query = (select(Order.id, OrderItem.product_id, Order.created_at, OrderItem.quantity)
+                 .join(OrderItem, OrderItem.order_id == Order.id)
+                 .where(Order.retailer_id == retailer_id, Order.created_at >= since.astimezone(timezone.utc))
+                 .order_by(Order.created_at, Order.id))
+        with self._sessions() as session:
+            rows = session.execute(query).all()
+        return [OrderLine(order_id=order_id, product_id=product_id, ordered_at=_aware(at), qty=qty)
+                for order_id, product_id, at, qty in rows]
+
 
 class SqlTraceSink:
     def __init__(self, db: Session):
         self._db = db
 
-    def save(self, trace: DecisionTrace) -> uuid.UUID:
-        row = models.DecisionTrace(
+    @staticmethod
+    def _row(trace: DecisionTrace) -> models.DecisionTrace:
+        return models.DecisionTrace(
             id=trace.id or uuid.uuid4(), kind=trace.kind.value, action=trace.action, retailer_id=trace.retailer_id,
             inputs=trace.inputs, rules_fired=list(trace.rules_fired), outcome=trace.outcome,
             explanation=trace.explanation, model=trace.model, prompt_version=trace.prompt_version,
             latency_ms=trace.latency_ms)
+
+    def save(self, trace: DecisionTrace) -> uuid.UUID:
+        row = self._row(trace)
         self._db.add(row)
         self._db.flush()  # constraint errors surface here, inside the caller's transaction
         return row.id
+
+    def get(self, trace_id: uuid.UUID) -> DecisionTrace | None:
+        row = self._db.get(models.DecisionTrace, trace_id)
+        return DecisionTrace.model_validate(row) if row is not None else None
+
+    def save_once(self, trace: DecisionTrace) -> uuid.UUID:
+        if trace.id is None:
+            raise ValueError("save_once needs a trace with a deterministic id")
+        try:
+            # A savepoint, so losing a race to a concurrent request undoes only this insert.
+            with self._db.begin_nested():
+                self._db.add(self._row(trace))
+        except IntegrityError:
+            log.info("trace %s was saved concurrently; keeping the existing one", trace.id)
+        return trace.id

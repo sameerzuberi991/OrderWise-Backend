@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from app.engine import rules
 from app.engine.money import ZERO, to_money
@@ -157,9 +158,19 @@ class ReorderPrediction:
     purchases: int             # separate days the retailer bought it
     median_gap_days: int
     usual_qty: int             # pieces
+    last_ordered_at: datetime  # the latest order's timestamp
     last_ordered_on: date      # Pakistan date
     next_due_on: date          # when they are likely to run out
     remind_on: date
+
+
+@dataclass(frozen=True, slots=True)
+class Suggestion:
+    """A reorder suggestion for the dashboard, backed by a saved decision trace."""
+    prediction: ReorderPrediction
+    product: ProductFacts
+    explanation: str
+    trace_id: UUID
 
 
 @dataclass(frozen=True, slots=True)

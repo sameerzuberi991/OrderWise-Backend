@@ -14,7 +14,7 @@ Policies (agreed 29-30 Nov 2026, details 1 Dec):
 """
 from collections import defaultdict
 from collections.abc import Collection, Iterable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 from statistics import median
@@ -31,14 +31,24 @@ def _round_half_up(value: float | int) -> int:
     return int(Decimal(str(value)).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
-def predict_reorder(history: Iterable[OrderLine], today: date) -> list[ReorderPrediction]:
-    """One prediction per product bought regularly, soonest due first."""
+def purchases_by_day(history: Iterable[OrderLine]) -> dict[int, dict[date, int]]:
+    """product_id -> {Pakistan date: pieces bought that day}. Same-day orders merge."""
     bought: dict[int, dict[date, int]] = defaultdict(lambda: defaultdict(int))
     for line in history:
         bought[line.product_id][line.ordered_at.astimezone(PKT).date()] += line.qty
+    return bought
+
+
+def predict_reorder(history: Iterable[OrderLine], today: date) -> list[ReorderPrediction]:
+    """One prediction per product bought regularly, soonest due first."""
+    history = list(history)
+    latest: dict[int, datetime] = {}
+    for line in history:
+        if line.product_id not in latest or line.ordered_at > latest[line.product_id]:
+            latest[line.product_id] = line.ordered_at
 
     predictions = []
-    for product_id, by_day in bought.items():
+    for product_id, by_day in purchases_by_day(history).items():
         if len(by_day) < MIN_PURCHASES:
             continue
         days = sorted(by_day)
@@ -49,7 +59,7 @@ def predict_reorder(history: Iterable[OrderLine], today: date) -> list[ReorderPr
         predictions.append(ReorderPrediction(
             product_id=product_id, purchases=len(days), median_gap_days=gap,
             usual_qty=max(1, _round_half_up(median(by_day[d] for d in days))),
-            last_ordered_on=days[-1], next_due_on=due, remind_on=due - timedelta(days=REMIND_DAYS_BEFORE)))
+            last_ordered_at=latest[product_id], last_ordered_on=days[-1], next_due_on=due, remind_on=due - timedelta(days=REMIND_DAYS_BEFORE)))
     return sorted(predictions, key=lambda p: (p.next_due_on, p.product_id))
 
 

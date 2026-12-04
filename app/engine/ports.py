@@ -12,7 +12,7 @@ from typing import Protocol
 from uuid import UUID
 
 from app.contracts import DecisionTrace, Language
-from app.engine.types import EngineFacts
+from app.engine.types import EngineFacts, OrderLine
 
 Clock = Callable[[], datetime]
 PKT = timezone(timedelta(hours=5), "PKT")  # business days are Pakistan days; no daylight saving
@@ -40,10 +40,22 @@ class EngineStore(Protocol):
         """Every offer live for this segment at `at`, and the active products they target."""
         ...
 
+    def order_history(self, retailer_id: int, since: datetime) -> list[OrderLine]:
+        """Every product line on the retailer's orders placed at or after `since`."""
+        ...
+
 
 class TraceSink(Protocol):
     def save(self, trace: DecisionTrace) -> UUID:
         """Store one trace in the caller's unit of work and return its id. Never commits."""
+        ...
+
+    def get(self, trace_id: UUID) -> DecisionTrace | None:
+        ...
+
+    def save_once(self, trace: DecisionTrace) -> UUID:
+        """Like save(), for a trace whose id is derived from what it decides: if a trace
+        with that id already exists (even one saved concurrently), keep it. Never commits."""
         ...
 
 

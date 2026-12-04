@@ -53,6 +53,23 @@ def test_store_loads_only_offers_that_could_apply(db):
     assert "10% off biscuits (ended)" not in loaded_offers(ended)
 
 
+def test_reorder_suggestions_are_traced_once_and_reused_on_refresh(client, retailer_auth, db):
+    def trace_count():
+        return db.scalar(select(func.count()).select_from(DecisionTrace))
+
+    before = trace_count()
+    first = client.get("/me/reorder-suggestions", headers=retailer_auth).json()
+    after_first = trace_count()
+    again = client.get("/me/reorder-suggestions", headers=retailer_auth).json()
+
+    assert first and all(s["trace_id"] for s in first)
+    assert after_first == before + len(first)
+    assert trace_count() == after_first  # a refresh writes nothing new
+    assert [s["trace_id"] for s in again] == [s["trace_id"] for s in first]
+    saved = db.get(DecisionTrace, UUID(first[0]["trace_id"]))
+    assert saved.action == "send_reminder" and saved.explanation == first[0]["explanation"]
+
+
 def test_dev_decide_saves_the_trace_and_rejects_unsupported_intents(client, distributor_auth, db):
     retailer_id = db.scalar(select(Retailer.id).order_by(Retailer.id))
     ketchup = _product(db, "NF-KET-800")
