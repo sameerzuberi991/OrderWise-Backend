@@ -17,15 +17,16 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from app.contracts import (AppliedOffer, Decision, DecisionAction, DecisionItem, DecisionTrace, Intent, IntentType,
-                           Language, RetailerContext, TraceKind)
+from app.contracts import (AppliedOffer, Decision, DecisionAction, DecisionItem, DecisionTrace, Intent, IntentItem,
+                           IntentType, Language, RetailerContext, TraceKind)
 from app.engine import rules
+from app.engine.explain import reminder_message
 from app.engine.ports import PKT, Clock, EngineStore, Explainer, TraceSink, utc_now
 from app.engine.pricing import offer_beneficiaries, price_basket
-from app.engine.reorder import (LAPSED_AFTER_GAPS, MIN_PURCHASES, REMIND_DAYS_BEFORE, predict_reorder,
-                                purchases_by_day)
+from app.engine.reorder import (LAPSED_AFTER_GAPS, MIN_PURCHASES, REMIND_DAYS_BEFORE, due_for_reminder,
+                                predict_reorder, purchases_by_day)
 from app.engine.types import (BasketPricing, EngineFacts, LineInput, OfferListing, OrderLine, PricingContext,
-                              ProductFacts, ReorderPrediction, Suggestion)
+                              ProductFacts, ReminderPlan, ReorderPrediction, Suggestion)
 
 # The intent types decide() prices. Everything else (confirm, cancel, greeting,
 # khata_query, other) is routed elsewhere by the WhatsApp agent.
@@ -78,14 +79,68 @@ class Engine:
             rules_fired=[*fired, *basket.rules_fired],
             outcome=_outcome(action, basket, facts, lines))
         # 3. explain
-        explanation = self._explainer.explain(trace, intent.language)
-        trace = trace.model_copy(update={
+        trace = self._explained(trace, intent.language, started)
+        # 4. write
+        trace_id = self._traces.save(trace)
+        return _decision(action, basket, trace.explanation, trace_id)
+
+    def plan_reminder(self, retailer: RetailerContext, language: Language = Language.roman_ur
+                      ) -> ReminderPlan | None:
+        """Today's reorder reminder for this retailer, or None if nothing is due.
+
+        Every product whose reminder day has come (and that has not been reminded for
+        this due date) goes into one message, at its usual quantity, priced with
+        today's offers and floors exactly like decide(). Products that cannot be
+        ordered are left out. Saves one `send_reminder` trace; the caller commits and
+        records the reminders.
+        """
+        started = time.perf_counter()
+        now = self._clock()
+        today = now.astimezone(PKT).date()
+        history = self._store.order_history(retailer.retailer_id, since=now - timedelta(days=HISTORY_DAYS))
+        reminded = self._store.reminded_dues(retailer.retailer_id, since=today - timedelta(days=HISTORY_DAYS))
+        due = due_for_reminder(predict_reorder(history, today), today, reminded)
+        if not due:
+            return None
+
+        intent = Intent(type=IntentType.reorder, language=language, raw_text="[scheduled reminder]",
+                        items=[IntentItem(product_id=p.product_id, qty=Decimal(p.usual_qty), unit="piece")
+                               for p in due])
+        lines, _ = _line_inputs(intent)
+        facts = self._store.pricing_facts([line.product_id for line in lines], retailer.segment, now)
+        basket = price_basket(lines, facts, PricingContext(segment=retailer.segment, now=now))
+        priced = {line.product.id for line in basket.lines}
+        due = [p for p in due if p.product_id in priced]
+        if not due:
+            return None  # nothing due can be ordered today: no message
+
+        action = DecisionAction.send_reminder
+        outcome = _outcome(action, basket, facts, lines)
+        outcome["today"] = today.isoformat()
+        outcome["shop"] = retailer.name
+        outcome["reminder"] = [_prediction(p, facts.products[p.product_id].name) for p in due]
+        trace = DecisionTrace(
+            id=uuid.uuid4(), kind=TraceKind.engine, action=action.value, retailer_id=retailer.retailer_id,
+            inputs={**_inputs(intent, retailer, facts, now.isoformat()),
+                    "purchases": {str(p.product_id): _purchase_days(history, p.product_id) for p in due},
+                    "policy": _policy()},
+            rules_fired=[*(rule for p in due for rule in (
+                rules.reorder_pattern(p.product_id, p.purchases, p.median_gap_days),
+                rules.reorder_due(p.product_id, p.next_due_on))), *basket.rules_fired],
+            outcome=outcome)
+        trace = self._explained(trace, language, started)
+        trace_id = self._traces.save(trace)
+        return ReminderPlan(retailer_id=retailer.retailer_id, due=tuple(due),
+                            decision=_decision(action, basket, trace.explanation, trace_id),
+                            message=reminder_message(outcome))
+
+    def _explained(self, trace: DecisionTrace, language: Language, started: float) -> DecisionTrace:
+        """The trace with its explanation, the model that wrote it, and the total latency."""
+        explanation = self._explainer.explain(trace, language)
+        return trace.model_copy(update={
             "explanation": explanation.text, "model": explanation.model,
             "prompt_version": explanation.prompt_version,
             "latency_ms": round((time.perf_counter() - started) * 1000)})
-        # 4. write
-        trace_id = self._traces.save(trace)
-        return _decision(action, basket, explanation.text, trace_id)
 
     def available_offers(self, retailer: RetailerContext) -> list[OfferListing]:
         """Offers this retailer can use right now, each with the products it really
@@ -134,7 +189,6 @@ class Engine:
     def _new_suggestion(self, trace_id: uuid.UUID, retailer: RetailerContext, prediction: ReorderPrediction,
                         product: ProductFacts, history: list[OrderLine], today: date) -> DecisionTrace:
         started = time.perf_counter()
-        purchases = purchases_by_day(line for line in history if line.product_id == product.id)[product.id]
         trace = DecisionTrace(
             id=trace_id, kind=TraceKind.engine, action=DecisionAction.send_reminder.value,
             retailer_id=retailer.retailer_id,
@@ -143,26 +197,14 @@ class Engine:
                 "today": today.isoformat(),
                 "product": {"id": product.id, "name": product.name, "active": product.active,
                             "stock": product.stock},
-                "purchases": [{"on": day.isoformat(), "qty": qty} for day, qty in sorted(purchases.items())],
-                "policy": {"min_purchases": MIN_PURCHASES, "remind_days_before": REMIND_DAYS_BEFORE,
-                           "lapsed_after_gaps": LAPSED_AFTER_GAPS, "history_days": HISTORY_DAYS},
+                "purchases": _purchase_days(history, product.id),
+                "policy": _policy(),
             },
             rules_fired=[rules.reorder_pattern(product.id, prediction.purchases, prediction.median_gap_days),
                          rules.reorder_due(product.id, prediction.next_due_on)],
-            outcome={
-                "action": DecisionAction.send_reminder.value,
-                "today": today.isoformat(),
-                "prediction": {"product_id": product.id, "name": product.name, "purchases": prediction.purchases,
-                               "median_gap_days": prediction.median_gap_days, "usual_qty": prediction.usual_qty,
-                               "last_ordered_on": prediction.last_ordered_on.isoformat(),
-                               "next_due_on": prediction.next_due_on.isoformat(),
-                               "remind_on": prediction.remind_on.isoformat()},
-            })
-        explanation = self._explainer.explain(trace, Language.en)
-        trace = trace.model_copy(update={
-            "explanation": explanation.text, "model": explanation.model,
-            "prompt_version": explanation.prompt_version,
-            "latency_ms": round((time.perf_counter() - started) * 1000)})
+            outcome={"action": DecisionAction.send_reminder.value, "today": today.isoformat(),
+                     "prediction": _prediction(prediction, product.name)})
+        trace = self._explained(trace, Language.en, started)
         self._traces.save_once(trace)
         return trace
 
@@ -221,6 +263,23 @@ def _inputs(intent: Intent, retailer: RetailerContext, facts: EngineFacts, now: 
     }
 
 
+def _prediction(p: ReorderPrediction, name: str) -> dict[str, Any]:
+    return {"product_id": p.product_id, "name": name, "purchases": p.purchases,
+            "median_gap_days": p.median_gap_days, "usual_qty": p.usual_qty,
+            "last_ordered_on": p.last_ordered_on.isoformat(), "next_due_on": p.next_due_on.isoformat(),
+            "remind_on": p.remind_on.isoformat()}
+
+
+def _purchase_days(history: list[OrderLine], product_id: int) -> list[dict[str, Any]]:
+    days = purchases_by_day(line for line in history if line.product_id == product_id).get(product_id, {})
+    return [{"on": day.isoformat(), "qty": qty} for day, qty in sorted(days.items())]
+
+
+def _policy() -> dict[str, int]:
+    return {"min_purchases": MIN_PURCHASES, "remind_days_before": REMIND_DAYS_BEFORE,
+            "lapsed_after_gaps": LAPSED_AFTER_GAPS, "history_days": HISTORY_DAYS}
+
+
 def _outcome(action: DecisionAction, basket: BasketPricing, facts: EngineFacts,
              lines: list[LineInput]) -> dict[str, Any]:
     requested: dict[int, int] = {}
@@ -235,9 +294,10 @@ def _outcome(action: DecisionAction, basket: BasketPricing, facts: EngineFacts,
             "list_price": _money(line.list_price), "net_price": _money(line.net_price),
             "line_total": _money(line.line_total), "floor_clamped": line.floor_clamped,
             "offers": [{"offer_id": a.offer_id, "name": a.name, "discount_per_piece": _money(a.discount_per_piece),
-                        "amount": _money(a.amount)} for a in line.offers],
-            "near_misses": [{"offer_id": m.offer_id, "name": m.name, "reason": m.reason.value, "min_qty": m.min_qty}
-                            for m in line.near_misses],
+                        "amount": _money(a.amount), "min_qty": a.min_qty, "segment": a.segment}
+                       for a in line.offers],
+            "near_misses": [{"offer_id": m.offer_id, "name": m.name, "reason": m.reason.value, "min_qty": m.min_qty,
+                             "saving_per_piece": _money(m.saving_per_piece)} for m in line.near_misses],
         } for line in basket.lines],
         "skipped": [{"product_id": s.product_id, "qty": s.qty, "reason": s.reason.value,
                      "name": p.name if (p := facts.products.get(s.product_id)) else None}

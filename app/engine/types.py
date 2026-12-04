@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
+from app.contracts import Decision
 from app.engine import rules
 from app.engine.money import ZERO, to_money
 
@@ -81,6 +82,8 @@ class OfferApplication:
     name: str
     discount_per_piece: Decimal  # what this offer actually took off, after the floor
     qty: int
+    min_qty: int = 1             # the offer's conditions, so the explanation can say why it applied
+    segment: str | None = None
 
     @property
     def amount(self) -> Decimal:
@@ -94,6 +97,7 @@ class NearMiss:
     name: str
     reason: rules.OfferSkip
     min_qty: int
+    saving_per_piece: Decimal = ZERO  # what it would take off one piece if it applied, within the floor
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +166,23 @@ class ReorderPrediction:
     last_ordered_on: date      # Pakistan date
     next_due_on: date          # when they are likely to run out
     remind_on: date
+
+
+@dataclass(frozen=True, slots=True)
+class ReminderMessage:
+    """The reorder reminder in both channel forms, built from the same trace."""
+    params: tuple[str, ...]  # WhatsApp template placeholders {{1}}..{{5}}: one line each
+    text: str                # the whole message as the retailer reads it (in-app chat)
+
+
+@dataclass(frozen=True, slots=True)
+class ReminderPlan:
+    """Today's reminder for one retailer: the products due, the priced decision and
+    the message, ready for whichever channel delivers it."""
+    retailer_id: int
+    due: tuple[ReorderPrediction, ...]
+    decision: Decision
+    message: ReminderMessage
 
 
 @dataclass(frozen=True, slots=True)

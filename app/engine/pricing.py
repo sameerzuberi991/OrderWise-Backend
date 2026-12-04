@@ -126,7 +126,9 @@ def price_line(product: ProductFacts, qty: int, offers: Sequence[OfferFacts], ct
     matched, near = candidate_offers(product, qty, offers, ctx)
     fired.extend(rules.offer_skip(o.id, reason) for o, reason in near)
     fired.extend(rules.offer_match(o.id) for o in matched)
-    near_misses = tuple(NearMiss(o.id, o.name, reason, o.min_qty) for o, reason in near)
+    headroom = list_price - product.floor  # the most any discount can take off one piece
+    near_misses = tuple(NearMiss(o.id, o.name, reason, o.min_qty, min(saving_per_piece(o, list_price), headroom))
+                        for o, reason in near)
     chosen = resolve_offers(matched, list_price)
     if not chosen:
         return PricedLine(product, qty, list_price, near_misses=near_misses), fired
@@ -143,7 +145,7 @@ def price_line(product: ProductFacts, qty: int, offers: Sequence[OfferFacts], ct
         given = min(saving, remaining)
         remaining -= given
         if given > 0:
-            applied.append(OfferApplication(offer.id, offer.name, given, qty))
+            applied.append(OfferApplication(offer.id, offer.name, given, qty, offer.min_qty, offer.segment))
         else:
             fired.append(rules.offer_dropped(offer.id))
     fired.append(rules.floor_clamped(product.id) if clamped else rules.floor_ok(product.id))

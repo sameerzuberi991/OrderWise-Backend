@@ -1,7 +1,7 @@
 """In-memory stand-ins for the Engine's dependencies."""
 import uuid
 from collections.abc import Iterable, Sequence
-from datetime import datetime
+from datetime import date, datetime
 
 from app.contracts import DecisionTrace
 from app.engine.types import EngineFacts, OfferFacts, OrderLine, ProductFacts
@@ -9,14 +9,18 @@ from app.engine.types import EngineFacts, OfferFacts, OrderLine, ProductFacts
 
 class InMemoryStore:
     def __init__(self, products: Iterable[ProductFacts] = (), offers: Iterable[OfferFacts] = (),
-                 history: Iterable[OrderLine] = ()):
+                 history: Iterable[OrderLine] = (), reminded: Iterable[tuple[int, date]] = ()):
         self.products = {p.id: p for p in products}
         self.offers = tuple(offers)
         self.history = list(history)
+        self.reminded = set(reminded)
         self.calls: list[tuple[list[int], str | None, datetime]] = []
 
     def order_history(self, retailer_id: int, since: datetime) -> list[OrderLine]:
         return [line for line in self.history if line.ordered_at >= since]
+
+    def reminded_dues(self, retailer_id: int, since: date) -> set[tuple[int, date]]:
+        return {(product_id, due) for product_id, due in self.reminded if due >= since}
 
     def pricing_facts(self, product_ids: Sequence[int], segment: str | None, at: datetime) -> EngineFacts:
         self.calls.append((list(product_ids), segment, at))

@@ -78,34 +78,54 @@ def test_trace_records_inputs_rules_outcome_and_explanation():
     assert [o["id"] for o in trace.inputs["offers"]] == [7]
     assert trace.outcome["price"] == "14745.60"
     assert trace.outcome["lines"][0]["offers"] == [
-        {"offer_id": 7, "name": "4% off Surf Excel", "discount_per_piece": "25.60", "amount": "614.40"}]
+        {"offer_id": 7, "name": "4% off Surf Excel", "discount_per_piece": "25.60", "amount": "614.40",
+         "min_qty": 1, "segment": None}]
     assert trace.explanation == decision.explanation
-    assert (trace.model, trace.prompt_version) == (None, "explain-template-v1")
+    assert (trace.model, trace.prompt_version) == (None, "explain-template-v2")
     assert isinstance(trace.latency_ms, int)
 
 
-# ---------------------------------------------------------------- the explanation
-def test_explanation_in_roman_urdu_and_english():
+# ---------------------------------------------------------------- the explanation: why only
+# The chat agent's reply already lists every price, offer and the total, so the
+# engine's explanation says only why.
+def test_explanation_says_why_an_offer_applied_in_roman_urdu_and_english():
     engine, _, _ = make_engine()
     assert engine.decide(order((14, 24)), SHOP).explanation == (
-        "4% off Surf Excel se aap ki Rs 614.40 ki bachat hui. Kul Rs 14,745.60.")
+        "Surf Excel 1kg pe abhi discount chal raha hai, laga diya hai.")
     assert engine.decide(order((14, 24), language=Language.en), SHOP).explanation == (
-        "4% off Surf Excel: you save Rs 614.40. Total Rs 14,745.60.")
+        "There's a discount on Surf Excel 1kg right now, so it's applied.")
+
+
+@pytest.mark.parametrize("conditions, text", [
+    (dict(min_qty=12), "Aap ne Surf Excel 1kg 12 ya zyada liye hain, isliye discount laga diya hai."),
+    (dict(segment="regular"), "Surf Excel 1kg pe yeh discount regular customers ke liye hai, aap ko mil gaya."),
+])
+def test_explanation_names_the_condition_the_offer_needed(conditions, text):
+    engine, _, _ = make_engine(offers=(offer(**conditions),))
+    assert engine.decide(order((14, 24)), SHOP).explanation == text
 
 
 def test_explanation_suggests_how_many_more_unlock_an_offer():
     engine, _, _ = make_engine(offers=(offer(name="4% off Surf Excel, 2 cartons", min_qty=24),))
-    text = engine.decide(order((14, 20), language=Language.en), SHOP).explanation
-    assert text == ("Add 4 more Surf Excel 1kg to get 4% off Surf Excel, 2 cartons. "
-                    "Priced at today's list price. Total Rs 12,800.")
+    assert engine.decide(order((14, 20), language=Language.en), SHOP).explanation == (
+        "Add just 4 more Surf Excel 1kg and you'll get Rs 25.60 off every piece.")
+    assert engine.decide(order((14, 20)), SHOP).explanation == (
+        "Bas 4 aur Surf Excel 1kg le lein to har piece pe Rs 25.60 kam ho jayenge.")
 
 
 def test_explanation_names_skipped_and_capped_items():
     engine, _, _ = make_engine(products=(product(stock=10), product(id=30, name="Old Soap", active=False)),
                                offers=())
     text = engine.decide(order((14, 24), (30, 1), (99, 1), language=Language.en), SHOP).explanation
-    assert text == ("Only 10 Surf Excel 1kg in stock, so 10 are priced. Old Soap is no longer sold. "
-                    "One item isn't in our catalogue. Priced at today's list price. Total Rs 6,400.")
+    assert text == ("Only 10 Surf Excel 1kg left in stock, so I've put 10. "
+                    "We don't stock Old Soap any more, so it's not in the order. "
+                    "Couldn't find one item, could you type its name again?")
+
+
+def test_nothing_to_explain_means_an_empty_explanation():
+    engine, _, sink = make_engine(offers=())
+    decision = engine.decide(order((21, 2)), SHOP)
+    assert decision.explanation == "" and sink.saved[0].explanation == ""
 
 
 def test_explanation_never_mentions_the_floor():
@@ -164,9 +184,9 @@ def test_suggestions_come_soonest_due_first_and_skip_what_cannot_be_ordered():
         (21, 48, date(2026, 12, 1)), (14, 24, date(2026, 12, 6))]
     assert [s.explanation for s in suggestions] == [
         "You usually order Tapal Danedar 190g every 7 days, about 48 at a time. "
-        "Last ordered 7 days ago, so you may run out today.",
+        "Your last order was 7 days ago, so you may run out today.",
         "You usually order Surf Excel 1kg every 10 days, about 24 at a time. "
-        "Last ordered 5 days ago, so you may run out around 6 Dec."]
+        "Your last order was 5 days ago, so you may run out around 6 Dec."]
     assert len(engine.reorder_suggestions(SHOP, limit=1)) == 1
 
 
@@ -182,6 +202,57 @@ def test_each_suggestion_is_a_traced_decision_and_a_refresh_reuses_it():
     assert tea.rules_fired == ["reorder_pattern:21:4x:7d", "reorder_due:21:2026-12-01"]
     assert tea.inputs["purchases"][0] == {"on": "2026-11-03", "qty": 48}
     assert tea.explanation == first[0].explanation
+
+
+def reminder_engine(clock=NOW, reminded=(), tea=TEA):
+    tea_offer = offer(id=8, name="Rs 20 off tea", product_id=21, discount_type="flat", discount_value=D("20"),
+                      min_qty=12)
+    store = InMemoryStore(products=(product(), tea), offers=(tea_offer,), history=HISTORY, reminded=reminded)
+    sink = RecordingSink()
+    return Engine(store=store, explainer=TemplateExplainer(), traces=sink, clock=lambda: clock), sink
+
+
+def test_reminder_bundles_what_is_due_prices_it_and_explains_why_now():
+    engine, sink = reminder_engine()  # 1 Dec: tea is due today, Surf Excel not until 6 Dec
+    plan = engine.plan_reminder(SHOP)
+
+    assert [p.product_id for p in plan.due] == [21]
+    decision = plan.decision
+    assert decision.action is DecisionAction.send_reminder
+    assert [(i.product_id, i.qty, i.net_unit_price) for i in decision.items] == [(21, D(48), D("280.00"))]
+    assert decision.price == D("13440.00")
+    assert plan.message.params == ("Bismillah Kiryana Store", "jald", "Tapal Danedar 190g (48 pcs)",
+                                   "Is baar Tapal Danedar 190g pe Rs 20 per piece discount hai, aap ke Rs 960 bachenge.",
+                                   "Rs 13,440")
+    assert decision.explanation == plan.message.text == (  # the trace records exactly what the retailer reads
+        "Assalam o Alaikum Bismillah Kiryana Store!\n"
+        "Lagta hai aap ka yeh stock jald khatam ho jayega:\n"
+        "Tapal Danedar 190g (48 pcs)\n"
+        "Is baar Tapal Danedar 190g pe Rs 20 per piece discount hai, aap ke Rs 960 bachenge.\n"
+        "Total: Rs 13,440\n"
+        'Order karna ho to bas "haan" likh dein, hum bhej denge.')
+    trace = sink.saved[0]
+    assert trace.action == "send_reminder" and str(trace.id) == decision.trace_id
+    assert trace.rules_fired[:2] == ["reorder_pattern:21:4x:7d", "reorder_due:21:2026-12-01"]
+    # Product 40 was due too but no longer exists: the trace records the skip, the message leaves it out.
+    assert "skip:40:unknown" in trace.rules_fired and "list_price:21" in trace.rules_fired
+    assert "nahi mili" not in decision.explanation
+    assert trace.inputs["purchases"]["21"][-1] == {"on": "2026-11-24", "qty": 48}
+    assert trace.outcome["reminder"][0]["next_due_on"] == "2026-12-01"
+
+
+def test_no_reminder_when_already_reminded_or_nothing_is_due():
+    engine, sink = reminder_engine(reminded={(21, date(2026, 12, 1))})
+    assert engine.plan_reminder(SHOP) is None
+    engine, sink = reminder_engine(clock=NOW - timedelta(days=5))  # 26 Nov: nothing due yet
+    assert engine.plan_reminder(SHOP) is None
+    assert sink.saved == []
+
+
+def test_no_reminder_for_products_that_cannot_be_ordered():
+    engine, sink = reminder_engine(tea=product(id=21, name="Tapal Danedar 190g", stock=0))
+    assert engine.plan_reminder(SHOP) is None
+    assert sink.saved == []
 
 
 def test_no_history_means_no_suggestions():
@@ -226,11 +297,11 @@ def test_negotiate_prices_normally_and_says_bargaining_comes_later():
     assert decision.action is DecisionAction.negotiate
     assert decision.price == D("14745.60")
     assert sink.saved[0].rules_fired[0] == "negotiate_not_yet"
-    assert decision.explanation.startswith("Bargaining on WhatsApp is coming soon")
+    assert decision.explanation.startswith("Can't change the rate yet, but this is today's best price.")
 
 
 def test_nothing_to_price_asks_what_they_need():
     engine, store, _ = make_engine()
     decision = engine.decide(Intent(type="price_query", language=Language.roman_ur, raw_text="rate list bhejo"), SHOP)
     assert decision.items == [] and decision.price == 0
-    assert decision.explanation == "Bataiye kaun si cheezein chahiye."
+    assert decision.explanation == "Bataiye kya chahiye? Item ka naam aur kitne chahiye, bas yeh likh dein."

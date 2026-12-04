@@ -7,7 +7,7 @@ a saved trace for the FYP-II evaluation.
 """
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Protocol
 from uuid import UUID
 
@@ -42,6 +42,11 @@ class EngineStore(Protocol):
 
     def order_history(self, retailer_id: int, since: datetime) -> list[OrderLine]:
         """Every product line on the retailer's orders placed at or after `since`."""
+        ...
+
+    def reminded_dues(self, retailer_id: int, since: date) -> set[tuple[int, date]]:
+        """(product_id, due_on) of every reminder already recorded with a due date on or
+        after `since`, whatever its status, so a due date is never reminded twice."""
         ...
 
 

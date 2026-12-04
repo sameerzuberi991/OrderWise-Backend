@@ -1,4 +1,7 @@
 """Development-only helpers. Not mounted when ENV=production."""
+from datetime import date, datetime, time
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -7,6 +10,8 @@ from app.contracts import Decision, Intent
 from app.db import get_db
 from app.deps import require_role
 from app.engine import Engine, EngineError, get_engine
+from app.engine.ports import PKT
+from app.engine.reminders import ReminderRunSummary, run_reminders
 from app.identity import retailer_context
 from app.models import Retailer
 
@@ -30,6 +35,20 @@ def try_decide(body: DecideRequest, db: Session = Depends(get_db), engine: Engin
         raise HTTPException(422, str(exc)) from exc
     db.commit()
     return decision
+
+
+class RunRemindersRequest(BaseModel):
+    retailer_id: Optional[int] = None  # default: every opted-in retailer
+    as_of: Optional[date] = None       # pretend it is 09:00 PKT on this day (demo: make a reminder due)
+
+
+@router.post("/run-reminders", response_model=ReminderRunSummary)
+def run_reminders_now(body: RunRemindersRequest):
+    """Run the daily reminder job now, as the 09:00 schedule would."""
+    if body.as_of is None:
+        return run_reminders(retailer_id=body.retailer_id)
+    pretend = datetime.combine(body.as_of, time(9, 0), tzinfo=PKT)
+    return run_reminders(retailer_id=body.retailer_id, clock=lambda: pretend)
 
 
 # ---------------------------------------------------------------- demo login (TEMPORARY)

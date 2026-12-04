@@ -9,7 +9,7 @@ import logging
 import uuid
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -107,6 +107,13 @@ class SqlEngineStore:
             rows = session.execute(query).all()
         return [OrderLine(order_id=order_id, product_id=product_id, ordered_at=_aware(at), qty=qty)
                 for order_id, product_id, at, qty in rows]
+
+    def reminded_dues(self, retailer_id: int, since: date) -> set[tuple[int, date]]:
+        Reminder = models.Reminder
+        query = (select(Reminder.product_id, Reminder.due_on)
+                 .where(Reminder.retailer_id == retailer_id, Reminder.due_on >= since))
+        with self._sessions() as session:
+            return {(product_id, due_on) for product_id, due_on in session.execute(query)}
 
 
 class SqlTraceSink:
