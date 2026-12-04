@@ -147,6 +147,7 @@ def _quote(db: Session, retailer, state: ConversationState, intent: Intent) -> s
             return f"{replies.NO_LAST_ORDER[lang]} {replies.HOW_TO_ORDER[lang]}"
         intent = intent.model_copy(update={"items": items})
     decision = decide(intent, retailer_context(retailer, db), db)
+    db.commit()   # keep the engine's decision trace; decide() does not commit
     if not decision.items:
         return replies.NOTHING_PRICED[lang]
     state.stage, state.pending_decision = Stage.awaiting_confirm, decision
@@ -217,8 +218,10 @@ def _price_quote(db: Session, retailer, intent: Intent) -> Decision:
     amount is priced for one piece."""
     items = [item if item.qty is not None else item.model_copy(update={"qty": Decimal(1), "unit": "piece"})
              for item in intent.items]
-    return decide(intent.model_copy(update={"type": IntentType.order, "items": items}),
-                  retailer_context(retailer, db), db)
+    decision = decide(intent.model_copy(update={"type": IntentType.order, "items": items}),
+                      retailer_context(retailer, db), db)
+    db.commit()   # keep the engine's decision trace; decide() does not commit
+    return decision
 
 
 def _price_facts(db: Session, decision: Decision) -> list[PriceFact]:

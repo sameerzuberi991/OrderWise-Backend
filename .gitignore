@@ -10,6 +10,7 @@ coverage/
 __pycache__/
 *.egg-info/
 .pytest_cache/
+.hypothesis/
 
 # Invoice photos uploaded during development
 uploads/

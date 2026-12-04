@@ -142,8 +142,10 @@ def my_offers(retailer_id: int = Depends(current_retailer_id), db: Session = Dep
 
 @router.get("/reorder-suggestions", response_model=list[ReorderSuggestion])
 def my_reorder_suggestions(retailer_id: int = Depends(current_retailer_id), db: Session = Depends(get_db)):
-    """What to order again, each with the reason."""
-    return reorder_suggestions(db, _context(db, retailer_id))
+    """What to order again, each with the reason. Saves each new suggestion's decision trace."""
+    suggestions = reorder_suggestions(db, _context(db, retailer_id))
+    db.commit()
+    return suggestions
 
 
 class WantedLine(BaseModel):

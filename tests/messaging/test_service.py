@@ -23,6 +23,7 @@ SHOP = SimpleNamespace(id=1, name="Al-Madina Store")
 SHOP_PHONE = "923001111111"
 USER = 7          # the shop's app login (users.id)
 STRANGER = 99     # a login that is not linked to any shop
+DB = SimpleNamespace(commit=lambda: None)   # the service commits after decide(); nothing else touches db here
 
 
 def inbound(ts: datetime = SENT, user_id: int = USER, text: str = "haan") -> InboundMessage:
@@ -79,37 +80,37 @@ def known_shop(monkeypatch):
 
 
 def test_a_login_with_no_shop_is_told_it_is_not_registered_and_nothing_is_stored(known_shop, fake_redis):
-    handle_inbound(None, inbound(user_id=STRANGER))
+    handle_inbound(DB, inbound(user_id=STRANGER))
     assert [(m["user_id"], m["text"]) for m in sender.outbox] == [(STRANGER, NOT_REGISTERED)]
     assert fake_redis.keys("conv:*") == []
 
 
 def test_the_time_of_the_latest_message_is_kept(known_shop):
-    handle_inbound(None, inbound())
+    handle_inbound(DB, inbound())
     assert load_session(USER).last_inbound_at == SENT
 
 
 def test_an_older_message_processed_late_does_not_move_that_time_back(known_shop):
-    handle_inbound(None, inbound(ts=SENT))
-    handle_inbound(None, inbound(ts=SENT - timedelta(minutes=5)))
+    handle_inbound(DB, inbound(ts=SENT))
+    handle_inbound(DB, inbound(ts=SENT - timedelta(minutes=5)))
     assert load_session(USER).last_inbound_at == SENT
 
 
 def test_the_rest_of_the_conversation_is_kept(known_shop):
     save_session(USER, ConversationState(stage=Stage.awaiting_confirm, language=Language.roman_ur))
-    handle_inbound(None, inbound(text="salam"))   # a greeting does not drop a waiting order
+    handle_inbound(DB, inbound(text="salam"))   # a greeting does not drop a waiting order
     state = load_session(USER)
     assert (state.stage, state.language, state.last_inbound_at) == (Stage.awaiting_confirm, Language.roman_ur, SENT)
 
 
 def test_the_conversation_remembers_the_language_of_the_last_real_message(known_shop):
-    handle_inbound(None, inbound())   # Groq is off in tests, so the rules read "haan" as Roman Urdu
+    handle_inbound(DB, inbound())   # Groq is off in tests, so the rules read "haan" as Roman Urdu
     assert load_session(USER).language is Language.roman_ur
 
 
 def test_a_bare_yes_does_not_switch_the_reply_language(known_shop):
     save_session(USER, ConversationState(stage=Stage.awaiting_confirm, language=Language.ur))
-    handle_inbound(None, inbound())   # "haan": a confirm, in Roman Urdu
+    handle_inbound(DB, inbound())   # "haan": a confirm, in Roman Urdu
     assert load_session(USER).language is Language.ur
 
 
@@ -307,7 +308,7 @@ def test_after_a_reseed_the_first_order_matches_with_no_manual_step(db, monkeypa
 
 # ---------------------------------------------------------------- asking back and the answer (handle_inbound)
 def say(text: str, n: int = 1):
-    return handle_inbound(None, InboundMessage(message_id=f"msg-C{n}", user_id=USER, text=text, ts=SENT))
+    return handle_inbound(DB, InboundMessage(message_id=f"msg-C{n}", user_id=USER, text=text, ts=SENT))
 
 
 def test_the_question_is_sent_in_their_language_and_the_order_kept_for_the_answer(known_shop, catalogue):
@@ -483,7 +484,7 @@ def test_nahi_drops_the_quote(known_shop, catalogue):
 
 def test_haan_with_no_quote_says_nothing_is_waiting(known_shop):
     save_session(USER, ConversationState(stage=Stage.awaiting_confirm, language=Language.en))
-    handle_inbound(None, inbound(text="yes"))
+    handle_inbound(DB, inbound(text="yes"))
     assert sender.outbox[-1]["text"].startswith("There is no order waiting to be confirmed. To order, type")
 
 
@@ -495,7 +496,7 @@ def test_a_new_order_while_one_waits_replaces_the_quote(known_shop, catalogue):
 
 def test_an_order_that_names_nothing_is_read_as_not_understood(known_shop, monkeypatch):
     groq_says(monkeypatch, {"type": "order", "language": "en", "items": []})
-    handle_inbound(None, inbound(text="I want to order"))
+    handle_inbound(DB, inbound(text="I want to order"))
     assert known_shop.decided == []
     assert sender.outbox[-1]["text"].startswith("Sorry, I didn't understand.")
 
@@ -503,13 +504,13 @@ def test_an_order_that_names_nothing_is_read_as_not_understood(known_shop, monke
 # ---------------------------------------------------------------- "wohi pichla order" and the *1* menu
 def test_a_reorder_quotes_the_last_order(known_shop):
     known_shop.last_order = [IntentItem(product_id=SURF.id, qty=Decimal(24), unit="piece")]
-    handle_inbound(None, inbound(text="wohi pichla order bhej do"))
+    handle_inbound(DB, inbound(text="wohi pichla order bhej do"))
     assert sender.outbox[-1]["text"].startswith("Aap ka order:\n1. Surf Excel 1kg: 24 piece × Rs 780")
     assert load_session(USER).stage is Stage.awaiting_confirm
 
 
 def test_a_reorder_with_no_past_order_says_how_to_order(known_shop):
-    handle_inbound(None, inbound(text="wohi pichla order bhej do"))
+    handle_inbound(DB, inbound(text="wohi pichla order bhej do"))
     assert sender.outbox[-1]["text"] == ("Aap ka koi pichla order nahi hai. "
                                          "Order ke liye items likhein, jaise: *2 carton surf excel*.")
 
@@ -517,16 +518,16 @@ def test_a_reorder_with_no_past_order_says_how_to_order(known_shop):
 def test_1_after_the_menu_repeats_the_last_order_and_keeps_the_language(known_shop, monkeypatch):
     known_shop.last_order = [IntentItem(product_id=SURF.id, qty=Decimal(24), unit="piece")]
     groq_says(monkeypatch, {"type": "other", "language": "roman_ur", "items": []})   # Groq can't know what 1 means
-    handle_inbound(None, inbound(text="kya scene hai bhai"))   # not understood: the menu offers *1*
+    handle_inbound(DB, inbound(text="kya scene hai bhai"))   # not understood: the menu offers *1*
     assert load_session(USER).stage is Stage.menu
-    handle_inbound(None, inbound(text="1"))
+    handle_inbound(DB, inbound(text="1"))
     state = load_session(USER)
     assert (state.stage, state.language) == (Stage.awaiting_confirm, Language.roman_ur)
 
 
 def test_1_without_the_menu_is_not_a_reorder(known_shop):
     known_shop.last_order = [IntentItem(product_id=SURF.id, qty=Decimal(24), unit="piece")]
-    handle_inbound(None, inbound(text="1"))
+    handle_inbound(DB, inbound(text="1"))
     assert known_shop.decided == []
 
 
@@ -552,7 +553,7 @@ KHATA = {"type": "khata_query", "language": "roman_ur", "items": []}
 
 def test_a_khata_question_is_answered_from_the_balance(known_shop, monkeypatch):
     asked = groq_says(monkeypatch, KHATA, reply="Al-Madina Store, aap ka khata baqaya Rs 12,500 hai.")
-    handle_inbound(None, inbound(text="mera khata batao"))
+    handle_inbound(DB, inbound(text="mera khata batao"))
     assert '"khata_balance": "Rs 12,500"' in asked[0]
     assert sender.outbox[-1]["text"] == "Al-Madina Store, aap ka khata baqaya Rs 12,500 hai."
 
@@ -560,27 +561,27 @@ def test_a_khata_question_is_answered_from_the_balance(known_shop, monkeypatch):
 def test_a_reply_with_an_invented_number_is_replaced_by_the_fixed_text(known_shop, monkeypatch, caplog):
     groq_says(monkeypatch, KHATA, reply="Aap ka baqaya Rs 15,000 hai, 5 din mein ada karein.")
     with caplog.at_level(logging.WARNING, logger="orderwise.messaging"):
-        handle_inbound(None, inbound(text="mera khata batao"))
+        handle_inbound(DB, inbound(text="mera khata batao"))
     assert sender.outbox[-1]["text"] == "Al-Madina Store, aap ka khata baqaya *Rs 12,500* hai."
     assert "numbers not in the facts: ['15000', '5']" in caplog.text
 
 
 def test_a_reply_in_the_wrong_script_is_replaced(known_shop, monkeypatch):
     groq_says(monkeypatch, {**KHATA, "language": "ur"}, reply="Aap ka baqaya Rs 12,500 hai.")
-    handle_inbound(None, inbound(text="میرا کھاتہ بتائیں"))
+    handle_inbound(DB, inbound(text="میرا کھاتہ بتائیں"))
     assert sender.outbox[-1]["text"] == "Al-Madina Store، آپ کا کھاتہ بقایا *Rs 12,500* ہے۔"
 
 
 def test_when_groq_is_down_the_khata_still_gets_the_fixed_reply(known_shop):
     known_shop.balance = Decimal(0)
-    handle_inbound(None, inbound(text="mera khata batao"))   # Groq is off in tests
+    handle_inbound(DB, inbound(text="mera khata batao"))   # Groq is off in tests
     assert sender.outbox[-1]["text"] == "Al-Madina Store, aap ka khata clear hai, koi baqaya nahi."
 
 
 def test_a_greeting_offers_the_menu_and_its_1(known_shop, monkeypatch):
     groq_says(monkeypatch, {"type": "greeting", "language": "en", "items": []},
               reply="Hello Al-Madina Store! Type the items to order, or reply 1 to repeat your last order.")
-    handle_inbound(None, inbound(text="hello"))
+    handle_inbound(DB, inbound(text="hello"))
     assert sender.outbox[-1]["text"].startswith("Hello Al-Madina Store!")
     assert load_session(USER).stage is Stage.menu
 
@@ -589,7 +590,7 @@ def test_a_price_question_is_quoted_by_the_engine_for_one_piece_and_never_kept(k
     catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
     groq_says(monkeypatch, {"type": "price_query", "language": "en",
                             "items": [{"query": "surf", "qty": None, "unit": None}]})
-    handle_inbound(None, inbound(text="surf rate?"))
+    handle_inbound(DB, inbound(text="surf rate?"))
     [quoted] = known_shop.decided
     assert quoted.type is IntentType.order and quoted.items[0].qty == Decimal(1)
     assert sender.outbox[-1]["text"] == "Today's rates:\nSurf Excel 1kg: Rs 780 a piece, Rs 9,360 for a carton of 12"
@@ -600,7 +601,7 @@ def test_a_price_question_with_an_amount_gives_its_total(known_shop, catalogue, 
     catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
     groq_says(monkeypatch, {"type": "price_query", "language": "en",
                             "items": [{"query": "surf", "qty": 2, "unit": "carton"}]})
-    handle_inbound(None, inbound(text="2 carton surf ka kitna banega?"))
+    handle_inbound(DB, inbound(text="2 carton surf ka kitna banega?"))
     assert sender.outbox[-1]["text"].endswith("Rs 9,360 for a carton of 12 (24 pcs: Rs 18,720)")
 
 
@@ -639,7 +640,7 @@ def test_a_reply_is_rejected_with_the_reason(reply, language, problem):
 # ---------------------------------------------------------------- simulate (/dev/simulate)
 def test_a_simulated_message_returns_the_replies_and_sends_nothing(known_shop, catalogue):
     catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
-    result = simulate(None, "0300-1111111", " 2 carton surf chahiye ")
+    result = simulate(DB, "0300-1111111", " 2 carton surf chahiye ")
     assert sender.outbox == []
     assert len(result.replies) == 1 and result.replies[0].startswith("Aap ka order:\n1. Surf Excel 1kg: 24 piece")
     debug = result.debug
@@ -649,18 +650,18 @@ def test_a_simulated_message_returns_the_replies_and_sends_nothing(known_shop, c
     assert debug.matches == {"surf": catalogue["surf"]}
     assert load_session(USER).stage is Stage.awaiting_confirm   # the same conversation as the shop's app chat
 
-    assert simulate(None, SHOP_PHONE, "haan").replies == ["✅ Order #101 confirm ho gaya. Total: *Rs 18,720*."]
+    assert simulate(DB, SHOP_PHONE, "haan").replies == ["✅ Order #101 confirm ho gaya. Total: *Rs 18,720*."]
 
 
 def test_a_simulated_question_shows_the_order_waiting_on_it(known_shop, catalogue):
     catalogue["rose sharbat"] = [found(SYRUP.id, 0.97, SYRUP.name)]
-    debug = simulate(None, SHOP_PHONE, "2 carton rose sharbat chahiye").debug
+    debug = simulate(DB, SHOP_PHONE, "2 carton rose sharbat chahiye").debug
     assert (debug.stage, debug.ask.kind) == (Stage.awaiting_clarify, "pack_size")
     assert debug.intent.items[0].product_id == SYRUP.id
 
 
 def test_a_simulated_number_with_no_shop_is_told_it_is_not_registered(known_shop):
-    result = simulate(None, "923009999999", "salam")
+    result = simulate(DB, "923009999999", "salam")
     assert result.replies == [NOT_REGISTERED] and result.debug.intent is None
 
 

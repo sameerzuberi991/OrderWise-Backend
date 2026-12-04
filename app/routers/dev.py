@@ -1,4 +1,7 @@
 """Development-only helpers. Not mounted when ENV=production."""
+from datetime import date, datetime, time
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -6,7 +9,9 @@ from sqlalchemy.orm import Session
 from app.contracts import Decision, Intent
 from app.db import get_db
 from app.deps import require_role
-from app.engine import decide
+from app.engine import Engine, EngineError, get_engine
+from app.engine.ports import PKT
+from app.engine.reminders import ReminderRunSummary, run_reminders
 from app.identity import retailer_context
 from app.models import Retailer
 from app.messaging.service import simulate
@@ -21,12 +26,31 @@ class DecideRequest(BaseModel):
 
 
 @router.post("/decide", response_model=Decision)
-def try_decide(body: DecideRequest, db: Session = Depends(get_db)):
-    """Run an Intent through the engine by hand (fake engine until Faizan's lands)."""
+def try_decide(body: DecideRequest, db: Session = Depends(get_db), engine: Engine = Depends(get_engine)):
+    """Run an Intent through the engine by hand. Saves the decision trace."""
     retailer = db.get(Retailer, body.retailer_id)
     if retailer is None:
         raise HTTPException(404, "No such retailer")
-    return decide(body.intent, retailer_context(retailer, db), db)
+    try:
+        decision = engine.decide(body.intent, retailer_context(retailer, db))
+    except EngineError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    db.commit()
+    return decision
+
+
+class RunRemindersRequest(BaseModel):
+    retailer_id: Optional[int] = None  # default: every opted-in retailer
+    as_of: Optional[date] = None       # pretend it is 09:00 PKT on this day (demo: make a reminder due)
+
+
+@router.post("/run-reminders", response_model=ReminderRunSummary)
+def run_reminders_now(body: RunRemindersRequest):
+    """Run the daily reminder job now, as the 09:00 schedule would."""
+    if body.as_of is None:
+        return run_reminders(retailer_id=body.retailer_id)
+    pretend = datetime.combine(body.as_of, time(9, 0), tzinfo=PKT)
+    return run_reminders(retailer_id=body.retailer_id, clock=lambda: pretend)
 
 
 class SimulateRequest(BaseModel):
