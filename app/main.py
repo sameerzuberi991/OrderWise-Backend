@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
-from app.routers import analytics, auth, dev, inventory, invoices, me, messages, orders, retailers
+from app.routers import analytics, auth, dev, inventory, invoices, me, messages, orders, retailers, traces
 
 settings = get_settings()
 
@@ -26,6 +26,7 @@ app.include_router(orders.router)
 app.include_router(inventory.router)
 app.include_router(analytics.router)
 app.include_router(messages.router)
+app.include_router(traces.router)
 if settings.env != "production":
     app.include_router(dev.router)
 if settings.env == "development" and settings.demo_login:

@@ -1,0 +1,34 @@
+digraph usecase {
+  graph [rankdir=LR, fontname="Helvetica", nodesep=0.35, ranksep=1.0, pad=0.3, dpi=200];
+  node  [fontname="Helvetica", fontsize=14, color="#5b6b7b", penwidth=1.3, fontcolor="#1f2d3d"];
+  edge  [color="#5b6b7b", penwidth=1.3, arrowhead=none];
+  ret [label="«actor»\nRetailer", shape=box, style=filled, fillcolor="#dcf1e4"];
+  subgraph cluster_sys {
+    label="OrderWise"; fontsize=18; style=rounded; color="#5b6b7b"; penwidth=1.3;
+    node [shape=ellipse, style=filled, fillcolor="#d9e2f3"];
+    u1 [label="Order in the app's chat\n(UC-RET-01)"];
+    u2 [label="View order history and reorder\n(UC-RET-02)"];
+    u3 [label="Order from reorder suggestions\n(UC-RET-03)"];
+    u4 [label="View khata statement\n(UC-RET-04)"];
+    u5 [label="View applicable offers\n(UC-RET-05)"];
+    u6 [label="Reconcile an invoice from a photo\n(UC-RET-06)"];
+    u7 [label="Reconcile an invoice by manual entry\n(UC-RET-07)"];
+    l  [label="Log in\n(UC-USR-01)"];
+    s1 [label="Send reorder reminders\n(UC-SYS-01)"];
+    d1 [label="Fulfil an order\n(UC-DIS-01)"];
+    d2 [label="Manage inventory\n(UC-DIS-02)"];
+    d3 [label="View demand overview\n(UC-DIS-03)"];
+    d4 [label="Explore decision traces\n(UC-DIS-04)"];
+  }
+  dis [label="«actor»\nDistributor", shape=box, style=filled, fillcolor="#dcf1e4"];
+  tim [label="«actor»\nSystem timer", shape=box, style=filled, fillcolor="#dcf1e4"];
+  llm [label="«actor»\nLLM API", shape=box, style=filled, fillcolor="#dcf1e4"];
+  ocr [label="«actor»\nOCR engine", shape=box, style=filled, fillcolor="#dcf1e4"];
+  ret -> {u1 u2 u3 u4 u5 u6 u7 l};
+  {l d1 d2 d3 d4} -> dis;
+  s1 -> tim;
+  u1 -> llm [style=dashed];
+  u6 -> ocr [style=dashed];
+  u1 -> s1 [style=invis]; u2 -> d1 [style=invis]; u3 -> d2 [style=invis]; u4 -> d3 [style=invis]; u5 -> d4 [style=invis];
+  s1 -> u1 [style=dashed, label="reminder arrives\nin the chat", fontname="Helvetica", fontsize=11, constraint=false];
+}

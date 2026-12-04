@@ -76,18 +76,18 @@ and safe to re-run, and it also switches on pgvector.
 | Where | What |
 |---|---|
 | `app/contracts.py` | The shared formats: `Intent`, `Decision`, `DecisionTrace`, `SendResult`. Mirrored in the frontend's `src/types.ts`. |
-| `app/engine/` | The pricing engine (Faizan): `build_engine(db).decide(intent, retailer)` (or `Depends(get_engine)`; `decide(intent, retailer, db)` is kept for older callers). Prices a basket with offers, never below a product's floor, skips what is out of stock, inactive or past its due date, writes an explanation and saves a decision trace; the caller commits. Also the dashboard offers, reorder suggestions and the 09:00 reorder reminders (`app/engine/tasks.py`). |
+| `app/engine/` | The pricing engine (Faizan): `build_engine(db).decide(intent, retailer)` (or `Depends(get_engine)`; `decide(intent, retailer, db)` is kept for older callers). Prices a basket with offers, never below a product's floor, skips what is out of stock, inactive or past its due date, writes an explanation and saves a decision trace; the caller commits. Explanations for chat quotes are reworded by the LLM chain (Groq) and checked against the template wording, which is used whenever the model fails or adds a number (`app/engine/explain_llm.py`; `EXPLAINER=template` turns it off). Also the dashboard offers, reorder suggestions and the 09:00 reorder reminders (`app/engine/tasks.py`). |
 | `app/services/orders.py` | `place_order` (stores each line at the engine's net price, so an order costs what was quoted; G7), `fulfil` (takes stock, charges the khata), order loading. Every order, from the chat or the web, is priced by the engine first. |
 | `app/messaging/`, `app/routers/messages.py` | The chat agent (Unaiza): `GET`/`POST /messages` and the `/messages/ws` WebSocket, intents, products, quotes, `send_message(user_id, text)` into the retailer's chat, and `outreach.send_proactive` for reminders and offers. Setup: `docs/messaging-setup.md`. |
 | `app/identity.py` | Phone number to retailer, one rule for every login. |
 | `app/deps.py` | Login and role checks: `get_current_user`, `require_role`, `current_retailer_id`. |
-| `app/traces.py` | `record_trace` / `get_trace` for the `decision_traces` table. |
+| `app/traces.py`, `app/routers/traces.py` | `record_trace` / `get_trace` for the `decision_traces` table; `GET /traces` (filters: `kind`, `action`, `retailer_id`, `on`) and `GET /traces/{id}` for the distributor's Trace explorer. |
 | `app/models.py` | ORM models for every table in `schema.sql`. |
 | `app/celery_app.py`, `app/tasks/` | Background jobs. `CELERY_EAGER=true` runs them inline without Redis. |
 | `docs/shared-decisions.md` | Every decision the team agreed (all confirmed 29 Nov 2026), with its status and owner. |
 | `docs/architecture-map.md` | How the modules fit together: hand-offs, data model, flows, endpoints, jobs. |
 | `docs/messaging-setup.md` | How a chat message travels, Redis and the worker, a tunnel, the EC2 deployment, API keys. |
-| `docs/demo-part1.md`, `docs/nlu-evaluation.md` | The 7 Dec chat-ordering demo script; the NLU test set and its results. |
+| `docs/demo-part1.md`, `docs/demo-part2.md`, `docs/nlu-evaluation.md` | The 7 Dec demo scripts (chat ordering; the engine's discount and reminder with explanations); the NLU test set and its results. |
 | `scripts/` | `nlu_eval.py` (accuracy on `nlu_testset.jsonl`). |
 | `Dockerfile`, `docker-compose.yml`, `deploy/` | One image for the API and the worker; `--profile app` runs them, `--profile https` adds Caddy. |
 
@@ -98,7 +98,7 @@ Endpoints (full list and shapes at `/docs`):
 | Anyone | `POST /auth/login` (phone + PIN), `GET /auth/me`, `GET /health` |
 | Retailer | `GET /me/orders`, `POST /me/orders` (new order), `POST /me/orders/{id}/reorder` (one tap), `GET /me/khata?since=` (balance + statement), `GET /me/offers`, `GET /me/reorder-suggestions`, `GET /retailers/me` |
 | Retailer: invoices | `POST /me/invoices` (photo, read by OCR in the background), `POST /me/invoices/manual`, `GET /me/invoices`, `GET /me/invoices/{id}`, `POST /me/invoices/{id}/reconcile` (match another order), `POST /me/invoices/{id}/retry` |
-| Distributor | `GET /orders?status=`, `GET /retailers` (every shop with its khata balance), `POST /retailers/{id}/payments` (khata credit), `GET /orders/products`, `POST /orders/{id}/fulfill` (takes stock, charges the khata), `/inventory` (list, add, edit, restock, remove, remove expired), `GET /analytics/summary`, `/analytics/orders-per-day`, `/analytics/top-products`, `POST /dev/decide`, `POST /dev/run-reminders`, `POST /dev/simulate` (not in production) |
+| Distributor | `GET /orders?status=`, `GET /retailers` (every shop with its khata balance), `POST /retailers/{id}/payments` (khata credit), `GET /orders/products`, `POST /orders/{id}/fulfill` (takes stock, charges the khata), `/inventory` (list, add, edit, restock, remove, remove expired), `GET /analytics/summary`, `/analytics/orders-per-day`, `/analytics/top-products`, `GET /traces`, `GET /traces/{id}`, `POST /dev/decide`, `POST /dev/run-reminders`, `POST /dev/simulate` (not in production) |
 
 **Invoice reading (OCR)** needs Tesseract on the machine running the API:
 `brew install tesseract`, plus `brew install tesseract-lang` for Urdu. Without

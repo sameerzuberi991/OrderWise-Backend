@@ -1,5 +1,6 @@
 """Distributor order desk (ported from the Node prototype's routes/orders.js)."""
 from datetime import date
+from uuid import UUID
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -30,6 +31,7 @@ class DeskOrderOut(BaseModel):
     area: str
     items: list[OrderLineOut]
     total: Money
+    trace_id: Optional[UUID] = None  # the engine decision that priced it (GET /dev/traces/{id})
 
 
 class StockOut(BaseModel):
@@ -50,7 +52,7 @@ def _desk_order(o: Order) -> DeskOrderOut:
     return DeskOrderOut(id=o.id, status=o.status, source=o.source, created_at=o.created_at.isoformat(),
                         retailer=o.retailer.name, area=o.retailer.area,
                         items=[OrderLineOut(name=i.product.name, quantity=i.quantity) for i in o.items],
-                        total=order_total(o))
+                        total=order_total(o), trace_id=o.trace_id)
 
 
 @router.get("", response_model=list[DeskOrderOut])

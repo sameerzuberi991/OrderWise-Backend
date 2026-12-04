@@ -1,0 +1,23 @@
+digraph navigation {
+  graph [rankdir=LR, fontname="Helvetica", nodesep=0.3, ranksep=1.2, pad=0.3, dpi=200];
+  node  [fontname="Helvetica", fontsize=14, shape=box, style="rounded,filled", color="#5b6b7b", penwidth=1.3];
+  edge  [fontname="Helvetica", fontsize=11, color="#5b6b7b", penwidth=1.2];
+  login [label="Login\n/login", fillcolor="#d9e2f3"];
+  node [fillcolor="#dcf1e4"];
+  rh [label="Retailer home\n/retailer\nOrders · Khata · Offers ·\nReorder suggestions (Why?)"];
+  rc [label="Chat\n/retailer/chat\norder, quote, haan / nahi"];
+  ri [label="Invoices\n/retailer/invoices\nupload photo · enter by hand ·\npast invoices"];
+  rr [label="Invoice result\n/retailer/invoices/:id\nprocessing → result"];
+  node [fillcolor="#f6ead5"];
+  dd [label="Orders desk\n/distributor"];
+  dinv [label="Inventory\n/distributor/inventory"];
+  dk [label="Khata (payments)\n/distributor/retailers"];
+  dins [label="Insights\n/distributor/insights"];
+  dtr [label="Trace explorer\n/distributor/traces"];
+  dsim [label="Chat simulator (dev)\n/distributor/dev/chat"];
+  login -> rh [label="retailer"]; login -> dd [label="distributor"];
+  rh -> login [style=dashed, label="log out / token expired"];
+  rh -> rc [dir=both, label="tab"]; rh -> ri [dir=both, label="tab"]; ri -> rr [label="submit / open"]; rr -> ri [label="back"];
+  dd -> {dinv dk dins dtr dsim} [dir=both, label="tab"];
+  dd -> login [style=dashed];
+}

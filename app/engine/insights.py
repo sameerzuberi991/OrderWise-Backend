@@ -3,7 +3,7 @@ retailer, and reorder suggestions. Each comes with a plain-language explanation.
 The function signatures and returned shapes are what the dashboard is built on.
 
 Offers come from `Engine.available_offers`, so the dashboard lists exactly the
-offers WhatsApp would apply. Suggestions come from `Engine.reorder_suggestions`:
+offers the chat would apply. Suggestions come from `Engine.reorder_suggestions`:
 when each product is likely to run out, from the gaps between past orders.
 """
 from datetime import datetime

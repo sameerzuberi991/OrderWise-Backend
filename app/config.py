@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-20b"
     groq_reasoning_effort: str = "low"   # for reasoning models; blank = don't send it
     groq_timeout_seconds: float = 5.0    # then the numbered menu takes over
+    # Engine explanations (Faizan): "llm" rewords chat quotes with the model chain above,
+    # checked against the template; "template" = fixed wording only. No model key = template.
+    explainer: str = "llm"
 
     # --- invoice photos (reconciliation) ---
     upload_dir: str = "uploads"

@@ -1,0 +1,24 @@
+digraph context {
+  graph [rankdir=LR, fontname="Helvetica", nodesep=0.5, ranksep=1.4, pad=0.3, dpi=200];
+  node  [fontname="Helvetica", fontsize=15, color="#5b6b7b", penwidth=1.4, fontcolor="#1f2d3d"];
+  edge  [fontname="Helvetica", fontsize=12, color="#5b6b7b", penwidth=1.3, fontcolor="#1f2d3d"];
+  ow [label="OrderWise\n(web app + API +\nchat agent + engine)", shape=box, style="rounded,filled,bold", fillcolor="#d9e2f3", fontsize=18, penwidth=2.5];
+  r  [label="Retailer\n(kiryana store)", shape=box, style=filled, fillcolor="#dcf1e4"];
+  d  [label="Distributor\n(staff / owner)", shape=box, style=filled, fillcolor="#dcf1e4"];
+  llm [label="LLM API\n(Groq; Claude optional)", shape=box, style="rounded,filled", fillcolor="#eef1f4"];
+  ocr [label="Tesseract OCR\n(on the server)", shape=box, style="rounded,filled", fillcolor="#eef1f4"];
+  db  [label="PostgreSQL + pgvector\n(Supabase)", shape=cylinder, style=filled, fillcolor="#eef1f4"];
+  rd  [label="Redis\n(queue, conversations,\nlive chat push)", shape=cylinder, style=filled, fillcolor="#eef1f4"];
+  r -> ow [label="chat messages (in-app),\norders, khata, invoice photos"];
+  ow -> r [label="chat replies, reminders,\ndashboards, reconciliation results"];
+  d -> ow [label="fulfil orders, stock & prices,\nkhata payments"];
+  ow -> d [label="orders, stock, demand,\ndecision traces"];
+  ow -> llm [label="intent extraction,\nexplanation wording"];
+  llm -> ow [label="structured JSON"];
+  ow -> ocr [label="cleaned image"];
+  ocr -> ow [label="text"];
+  ow -> db [label="all records"];
+  ow -> rd [label="jobs, chat events"];
+  {rank=same; r; d;}
+  {rank=same; llm; ocr; db; rd;}
+}

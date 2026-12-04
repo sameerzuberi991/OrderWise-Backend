@@ -64,16 +64,18 @@ interfaces are stable.
 ## Phase 0 — Foundation (Aug – Sep 2026)
 
 - [x] Proposal finalization & defense (Aug)
-- [ ] Literature review: reorder prediction, discount-rule systems (Sep)
-- [ ] Write the **core engine** sections of the SRS/SDS: engine inputs, decision
-      types, explanation generation, trace schema
-- [ ] Design the engine's schema (Postgres, keep it in `schema.sql` / migrations):
+- [x] Literature review: reorder prediction, discount-rule systems (Sep): in the final report §2.1
+      (Croston [10], explanation faithfulness [3], [4], LLM-as-judge [11])
+- [x] Write the **core engine** sections of the SRS/SDS: engine inputs, decision
+      types, explanation generation, trace schema (v1.2, 4 Dec 2026: SRS FR-013–FR-018,
+      SDS §5.4 engine, report §6.1 and §6.2 *Engine*)
+- [x] Design the engine's schema (Postgres, keep it in `schema.sql` / migrations):
   - `offers` / `discount_rules` — product or category, min qty, retailer segment,
     validity window, stackable or not
   - `price_floor` per product (distributor-defined, never crossed)
   - `decision_traces` (JSONB): inputs, rules fired, chosen action, price, generated
     explanation, model + prompt version, latency
-- [ ] Agree the **engine interface** with Unaiza and Sameer, and write it down
+- [x] Agree the **engine interface** with Unaiza and Sameer, and write it down
       (see *Interfaces* below)
 
 **Done when:** schema and interface are written up and agreed. The engine can be
@@ -83,39 +85,50 @@ built without waiting on NLU.
 
 Build in a Python package inside the FastAPI app (e.g. `app/engine/`).
 
-- [ ] **Reorder prediction.** Go beyond "most ordered": per retailer × product,
+- [x] **Reorder prediction.** Go beyond "most ordered": per retailer × product,
       estimate consumption from the gaps between past orders. Predict days of stock
       left and the stock-out date. Schedule a reminder N days before.
-- [ ] **Discount matching.** Pick the offers that apply to a retailer and basket,
+- [x] **Discount matching.** Pick the offers that apply to a retailer and basket,
       and resolve conflicts deterministically (e.g. best single offer, or stack if
       allowed).
-- [ ] **Rule-based pricing.** List price, then offer, then result. **Enforce the
+- [x] **Rule-based pricing.** List price, then offer, then result. **Enforce the
       price floor in code**, not in a prompt.
-- [ ] **Explanation generation.** The LLM (Claude) receives *only* the decision trace
+- [x] **Explanation generation.** The LLM (Claude) receives *only* the decision trace
       and phrases it in the retailer's language. Add a template fallback for when
       the LLM is unavailable (NFR: graceful degradation).
-- [ ] Keep **decisions deterministic and separate from wording**, so correctness can
+- [x] Keep **decisions deterministic and separate from wording**, so correctness can
       be tested without the LLM.
-- [ ] Pytest unit tests for every rule path.
+- [x] Pytest unit tests for every rule path.
 
 **Done when:** given a retailer + basket, the engine returns a decision, a price and
 an explanation, and the tests pass without network access.
 
 ## Phase 2 — Integration + trace logging (Dec 2026)
 
-- [ ] Integrate engine v1 with Unaiza's WhatsApp agent (intent in, decision out)
-- [ ] **Trace logging live from day one.** Every decision writes a `decision_traces`
+- [x] Integrate engine v1 with Unaiza's chat agent (intent in, decision out) *(the in-app chat since 1 Dec)*
+- [x] **Trace logging live from day one.** Every decision writes a `decision_traces`
       row. This seeds the FYP-II evaluation, so don't skip it.
-- [ ] Celery scheduled job: daily reminder run → reminders sent through Unaiza's
+- [x] Celery scheduled job: daily reminder run → reminders sent through Unaiza's
       send function *(ready 1 Dec: `outreach.send_proactive(db, retailer, text, decision=...)`
       puts the reminder in the shop's in-app chat; see Interfaces below)*
-- [ ] Expose read APIs Sameer's dashboard needs: applicable offers for a retailer,
+- [x] Expose read APIs Sameer's dashboard needs: applicable offers for a retailer,
       reorder suggestions with explanations
-- [ ] Prepare FYP-I demo scenarios: a retailer receives a reminder and a discount,
-      each with an explanation
+- [x] Prepare FYP-I demo scenarios: a retailer receives a reminder and a discount,
+      each with an explanation *(`docs/demo-part2.md`)*
 
 **FYP-I deliverable:** core engine v1 working end-to-end (discounts + reminders +
 rule-based pricing + explanations). Price negotiation is deferred to FYP-II.
+
+> **Status, 4 Dec:** Phases 1 and 2 are built and tested (`app/engine/`, `tests/engine/`).
+> Differences from the plan, to know before the defense:
+> - **Explanations** use the team's model chain (Groq, `openai/gpt-oss-20b`; decided 4 Dec), not
+>   Claude, through `app/messaging/llm.py`, so the engine never imports a provider. The model only
+>   rewords the template's explanation for chat quotes; any number not in the template, a mention
+>   of the floor, a timeout or an error means the template is used (`app/engine/explain_llm.py`).
+>   `EXPLAINER=template` switches it off. Reminders and the dashboard's "Why?" stay template-worded.
+> - The trace records the model and prompt version (`explain-llm-v1` or `explain-template-v2`).
+> - Expired stock is never quoted or reminded (`LineSkip.EXPIRED`, decided 4 Dec).
+> - `GET /dev/traces/{id}` shows a logged decision; desk orders carry their `trace_id`.
 
 ## Phase 3 — Engine v2: price negotiation (Jan – Feb 2027)
 

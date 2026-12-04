@@ -1,0 +1,18 @@
+digraph dfd0 {
+  graph [rankdir=LR, fontname="Helvetica", nodesep=0.5, ranksep=2.2, pad=0.3, dpi=200];
+  node  [fontname="Helvetica", fontsize=14, color="#5b6b7b", penwidth=1.3];
+  edge  [fontname="Helvetica", fontsize=11, color="#5b6b7b", penwidth=1.3];
+  ow [label="0\nOrderWise", shape=circle, style=filled, fillcolor="#d9e2f3", width=2.2, fixedsize=true];
+  r [label="Retailer", shape=box, style=filled, fillcolor="#dcf1e4", width=1.4];
+  d [label="Distributor", shape=box, style=filled, fillcolor="#dcf1e4", width=1.4];
+  llm [label="LLM API", shape=box, style="rounded,filled", fillcolor="#eef1f4"];
+  ocr [label="OCR engine", shape=box, style="rounded,filled", fillcolor="#eef1f4"];
+  ow -> r [label="chat replies, reminders,\norder status, khata, offers, results"];
+  r -> ow [label="login, chat messages,\norders, invoice photos/lines"];
+  ow -> d [label="orders, stock,\ndemand, traces"];
+  d -> ow [label="fulfilment, stock,\nprices, payments"];
+  ow -> llm [label="message text, decision trace"];
+  llm -> ow [label="intent JSON,\nexplanation wording"];
+  ow -> ocr [label="image"];
+  ocr -> ow [label="text"];
+}

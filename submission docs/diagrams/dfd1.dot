@@ -1,0 +1,25 @@
+digraph dfd1 {
+  graph [rankdir=LR, fontname="Helvetica", nodesep=0.45, ranksep=1.3, pad=0.3, dpi=200];
+  node  [fontname="Helvetica", fontsize=14, color="#5b6b7b", penwidth=1.3];
+  edge  [fontname="Helvetica", fontsize=11, color="#5b6b7b", penwidth=1.3];
+  node [shape=circle, style=filled, fillcolor="#d9e2f3", width=1.75, fixedsize=true];
+  p1 [label="1.0\nAuthenticate"]; p2 [label="2.0\nHandle chat\nmessage"]; p3 [label="3.0\nDecide\n(engine)"];
+  p4 [label="4.0\nManage\norders"]; p5 [label="5.0\nReconcile\ninvoice"]; p6 [label="6.0\nManage\ninventory"];
+  node [shape=record, style=filled, fillcolor="#eef1f4", fixedsize=false, width=0];
+  d1 [label="{D1|users}"]; d2 [label="{D2|orders, order_items}"]; d3 [label="{D3|products, aliases, offers}"];
+  d4 [label="{D4|khata_entries}"]; d5 [label="{D5|invoices, lines, results}"]; d6 [label="{D6|decision_traces}"];
+  d7 [label="{D7|messages}"];
+  node [shape=box, style=filled, fillcolor="#dcf1e4"];
+  r [label="Retailer"]; d [label="Distributor"];
+  r -> p1 [label="phone, PIN"]; d -> p1; d1 -> p1 [label="pin hash"];
+  r -> p2 [label="chat message"]; p2 -> r [label="reply, reminder"];
+  p2 -> d7 [label="in / out messages"];
+  p2 -> p3 [label="intent"]; p3 -> p2 [label="decision +\nexplanation"];
+  d3 -> p3 [label="prices, offers, stock"]; d2 -> p3 [label="history"]; p3 -> d6 [label="trace"];
+  p2 -> p4 [label="confirmed quote (haan)"];
+  r -> p4 [label="reorder"]; d -> p4 [label="fulfil, payment"];
+  p4 -> d2 [label="new order"]; p4 -> d3 [label="stock -"]; p4 -> d4 [label="debit / credit"];
+  r -> p5 [label="photo / lines"]; p5 -> r [label="differences"];
+  d2 -> p5; d4 -> p5 [label="charged"]; p5 -> d5 [label="lines, results"]; p5 -> d6 [label="traces"];
+  d -> p6 [label="edits"]; p6 -> d3 [label="products"];
+}

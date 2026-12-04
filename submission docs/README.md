@@ -6,44 +6,44 @@ templates require before submission.
 
 | File | What |
 |---|---|
-| `FYP-I_SRS_OrderWise_v1.1.docx` | Software Requirements Specification: 38 functional and 19 non-functional requirements, 13 use cases, acceptance criteria, traceability matrix |
-| `FYP-I_SDS_OrderWise_v1.1.docx` | Software Design Specification: architecture, deployment, ER diagram and full data dictionary for all 13 tables (from the real schema), class, DFD, sequence, state and activity diagrams, API reference, security design |
-| `FYP-I_Final_Report_OrderWise_v1.1.docx` | FYP-I report, including the literature review (Chapter 2) |
+| `FYP-I_SRS_OrderWise_v1.2.docx` | Software Requirements Specification: 38 functional and 19 non-functional requirements, 13 use cases, acceptance criteria, traceability matrix |
+| `FYP-I_SDS_OrderWise_v1.2.docx` | Software Design Specification: architecture, deployment, ER diagram and full data dictionary for all 14 tables (from the real schema), class, DFD, sequence, state and activity diagrams, API reference, security design |
+| `FYP-I_Final_Report_OrderWise_v1.2.docx` | FYP-I report, including the literature review (Chapter 2) |
+| `diagrams/` | Sources of every figure (Graphviz `.dot`, `charts.py`, `er.py`) and their PNGs, plus the screenshot composites. Re-render a `.dot` with `dot -Tpng -Gdpi=200 x.dot -o x.png`; regenerate `er.dot` from the models with `.venv/bin/python "submission docs/diagrams/er.py"` from the backend root |
 
-## Status: draft 1.1, 1 Dec 2026
+## Status: version 1.2, 4 Dec 2026
 
-Version 1.0 (29 Nov, Sameer) was built after the team accepted every proposed
-decision (see `docs/shared-decisions.md`). Version 1.1 (1 Dec, Unaiza) completes
-the WhatsApp agent and NLU parts from the built system; each document's
-*Document History* table lists what changed. Version 1.0 is in the git history.
+Version 1.0 (29 Nov, Sameer) followed the team's shared decisions
+(`docs/shared-decisions.md`). Version 1.1 (1 Dec, Unaiza) completed the agent and
+NLU parts. Version 1.2 (4 Dec) describes the whole built system; each document's
+*Document History* table lists what changed. Earlier versions are in the git history.
 
-- **Complete:** everything about the shared platform, the retailer and distributor
-  web apps, the khata and invoice reconciliation (Sameer), and the WhatsApp agent
-  and NLU (Unaiza: SRS FR-004–FR-012, UC-RET-01 and their statuses; SDS §5.4,
-  Figure 8 redrawn as built, components, API, security, traceability; report §6.1,
-  §6.2 *Language understanding*, §8.1), written from the implemented system.
-- **Drafted from the team plans, to be completed by their owner:** the core engine
-  (Faizan: SRS FR-013–FR-018 and FR-035, UC-SYS-01 and UC-DIS-04; SDS §5.4;
-  report §6.1 and the highlighted sentence in §8.1).
-- **Channel change (1 Dec 2026):** these documents describe ordering over
-  WhatsApp. On 1 Dec the channel became the OrderWise app's own chat. Agree the
-  change with the supervisor before updating the SRS, SDS and report (title,
-  objectives, FR-005/FR-011, UC-RET-01, SDS §5.4 and Figure 8 all name WhatsApp).
-- **Still to add (Unaiza):** a screenshot of a WhatsApp conversation or the
-  simulator in report §6.1 (highlighted). Figure 5 in the SDS (class diagram)
-  shows only the sender for the agent; its modules are in the table beside it.
+- **Complete, written from the implemented system:** the shared platform, the
+  retailer and distributor web apps, khata, insights and invoice reconciliation
+  (Sameer); the chat agent and NLU (Unaiza); the core engine v1 (Faizan: pricing,
+  offers and near misses, the price floor and its property tests, reorder
+  prediction and 09:00 reminders, template and Groq-worded explanations with the
+  grounding check, decision traces and the trace explorer). Test counts are
+  840 passed, 2 skipped.
+- **Channel change (1 Dec 2026):** Meta's business verification blocked the
+  WhatsApp Cloud API, so ordering moved into the app's own chat (REST + WebSocket,
+  Redis Pub/Sub). The documents now describe the chat; the change is recorded in
+  the SRS open issues, the SDS risks and the report's §6.1 and §7.3.
+  **Still to do:** get the supervisor's sign-off on the change (SRS open issue 2).
+- **Figures** were redrawn in one style and the screenshots retaken from the
+  running app on freshly seeded data.
 - **Yellow highlights** mark facts only the team can supply: full project title,
   project code, supervisor and co-supervisor names, surnames and student IDs,
-  submission date, the committee's minimum number of papers, and the partner
-  progress notes. Search for highlighted text before submitting.
+  submission date, acknowledgements, the committee's minimum number of papers,
+  monthly cost figures (only if required), OCR accuracy on real invoice photos,
+  and the supervisor meeting log. Search for highlighted text before submitting.
 
 ## Before submitting
 
 1. Fill every yellow highlight and remove the highlighting.
-2. Update the requirement **Status** column (SRS §9) and the report's §6 as work lands.
-3. In Word, update all fields (Ctrl+A, then F9) so the tables of contents and page
+2. In Word, update all fields (Ctrl+A, then F9) so the tables of contents and page
    numbers are current. Word offers to do this when the file opens.
-4. Add a row to each document's *Document History* table for every revision.
+3. Add a row to each document's *Document History* table for every revision.
 
 Every reference has been checked against its publisher (IEEE, ACL Anthology, ACM,
 Springer, NeurIPS) and is cited in the text in IEEE order of first citation.

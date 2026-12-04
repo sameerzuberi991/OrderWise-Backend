@@ -1,0 +1,18 @@
+digraph overview {
+  graph [rankdir=LR, fontname="Helvetica", nodesep=0.4, ranksep=0.9, pad=0.3, dpi=200];
+  node  [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="#dcf1e4", color="#5b6b7b", penwidth=1.4];
+  edge  [color="#5b6b7b", penwidth=1.4];
+  msg [label="Retailer message in the\napp's chat (Urdu / Roman\nUrdu / English / mixed)"];
+  nlu [label="NLU\nintent + product\nresolution", fillcolor="#d9e2f3"];
+  hist [label="Order history,\noffers, price floors"];
+  eng [label="Core engine\nrules decide;\nLLM only explains", fillcolor="#f6ead5"];
+  rep [label="Chat reply /\nreminder with reason"];
+  dash [label="Dashboards: orders, khata,\noffers, suggestions"];
+  tr [label="Decision traces\n(trace explorer)", shape=cylinder, style=filled, fillcolor="#eef1f4"];
+  judge [label="LLM-as-judge\nevaluation (FYP-II)", style="rounded,filled,dashed", fillcolor="#eef1f4"];
+  inv [label="Invoice photo or\nmanual lines"];
+  rec [label="Reconciliation\nOCR → lines →\nmatch → explain", fillcolor="#d9e2f3"];
+  flag [label="Flagged differences\nwith explanations"];
+  msg -> nlu -> eng; hist -> eng; eng -> rep; eng -> dash; eng -> tr; tr -> judge;
+  inv -> rec -> tr; rec -> flag;
+}

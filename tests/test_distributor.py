@@ -18,7 +18,7 @@ def test_order_desk_lists_orders_with_totals(client, db, distributor_auth):
     orders = client.get("/orders", headers=distributor_auth).json()
     assert len(orders) == min(60, db.scalar(select(func.count()).select_from(m.Order)))
     first = orders[0]
-    assert set(first) == {"id", "status", "source", "created_at", "retailer", "area", "items", "total"}
+    assert set(first) == {"id", "status", "source", "created_at", "retailer", "area", "items", "total", "trace_id"}
     assert first["total"] > 0 and first["items"][0]["quantity"] > 0
 
 

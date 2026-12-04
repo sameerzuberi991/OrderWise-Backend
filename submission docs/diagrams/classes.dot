@@ -1,0 +1,25 @@
+digraph classes {
+  graph [rankdir=TB, fontname="Helvetica", nodesep=0.35, ranksep=0.8, pad=0.3, dpi=200];
+  node  [fontname="Helvetica", fontsize=13, shape=record, style=filled, fillcolor="#eef1f4", color="#5b6b7b", penwidth=1.3];
+  edge  [fontname="Helvetica", fontsize=11, color="#5b6b7b", penwidth=1.3];
+  ocr [fillcolor="#d9e2f3", label="{OCR|(module app.reconciliation.ocr)|preprocess(image) : Image\lestimate_skew(image) : degrees\limage_to_text(path) : str\l}"];
+  ext [fillcolor="#d9e2f3", label="{Extractor|(module app.reconciliation.extract)|extract_invoice(text) : ExtractedInvoice\lparse_item_line(line) : ExtractedLine\l}"];
+  rec [fillcolor="#d9e2f3", label="{Reconciler|(module app.reconciliation.matching)|reconcile(invoice, order_id)\lchoose_order(orders, lines, date)\lcompare(invoice, order, index) : Finding[]\l}"];
+  idx [fillcolor="#d9e2f3", label="{ProductIndex|products : dict\lnames : (id, text, rule)[]\l|load(db)\lresolve(text, prefer) : (product, score, rule)\l}"];
+  fnd [label="{Finding|result : str\lexplanation : str\lexpected, actual : dict\lrules : str[]\l}"];
+  auth [label="{Auth|(modules app.security, app.deps)|hash_pin / verify_pin\lcreate / decode token\lrequire_role(...)\lcurrent_retailer_id()\l}"];
+  agent [label="{ChatAgent|(module app.messaging.service)|handle_inbound(db, msg) : Intent\lunderstand(text, state) : Intent\lresolve_products(db, items)\lsimulate(db, phone, text)\l}"];
+  snd [label="{Sender|(module app.messaging.sender)|send_message(user_id, text) : SendResult\l}"];
+  eng [fillcolor="#f6ead5", label="{Engine|(module app.engine.core)|decide(intent, retailer) : Decision\lplan_reminder(retailer, language)\lavailable_offers(retailer) : OfferListing[]\lreorder_suggestions(retailer) : Suggestion[]\l}"];
+  pr [fillcolor="#f6ead5", label="{Pricing (pure functions)|(module app.engine.pricing)|candidate_offers(...)\lresolve_offers(...)\lapply_floor(list, discount, floor)\lprice_basket(items, facts, ctx)\l}"];
+  ro [fillcolor="#f6ead5", label="{Reorder (pure functions)|(module app.engine.reorder)|predict_reorder(history, today)\ldue_for_reminder(predictions, today)\l}"];
+  ex [fillcolor="#f6ead5", label="{«interface» Explainer|explain(trace, language) : Explanation\l|TemplateExplainer\lLLMExplainer (Groq, grounded)\l}"];
+  st [fillcolor="#f6ead5", label="{«interface» EngineStore / TraceSink|pricing_facts, offer_catalogue,\lorder_history, reminded_dues\lsave, get, save_once\l|SqlEngineStore, SqlTraceSink\l}"];
+  ord [label="{OrderService|(module app.services.orders)|place_order(retailer, wanted)\lfulfil(order)\lorder_total(order) : Decimal\l}"];
+  con [label="{Contracts|(module app.contracts)|Intent, IntentItem\lDecision, DecisionItem, AppliedOffer\lDecisionTrace, RetailerContext\l}"];
+  ocr -> ext [style=dashed, label="text"]; ext -> rec [style=dashed, label="lines"];
+  rec -> idx [label="uses"]; rec -> fnd [label="creates"]; rec -> ord;
+  agent -> eng [label="decide"]; agent -> snd [label="reply"]; agent -> ord [label="haan → place"];
+  eng -> pr; eng -> ro; eng -> ex [label="words"]; eng -> st [label="facts, traces"];
+  eng -> con; agent -> con;
+}

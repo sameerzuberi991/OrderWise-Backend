@@ -1,0 +1,28 @@
+digraph deployment {
+  graph [rankdir=LR, fontname="Helvetica", nodesep=0.5, ranksep=1.1, pad=0.3, dpi=200, compound=true];
+  node  [fontname="Helvetica", fontsize=15, shape=box, style="rounded,filled", fillcolor="#eef1f4", color="#5b6b7b", penwidth=1.4, fontcolor="#1f2d3d"];
+  edge  [fontname="Helvetica", fontsize=12, color="#5b6b7b", penwidth=1.3];
+  subgraph cluster_dev { label="User devices"; fontsize=17; style=rounded; color=black;
+    br [label="Browser\n(desktop / phone)\nweb app + chat"]; }
+  subgraph cluster_static { label="Static hosting (e.g. Vercel)"; fontsize=17; style=rounded; color=black;
+    web [label="Web app build\n(HTML, JS, CSS)"]; }
+  subgraph cluster_aws { label="AWS EC2 (Docker Compose)"; fontsize=17; style=rounded; color=black;
+    caddy [label="Caddy\n(TLS, reverse proxy)"];
+    api [label="API container\nuvicorn + FastAPI\n(REST + WebSocket)", fillcolor="#d9e2f3"];
+    wk  [label="Worker container\nCelery + Tesseract"];
+    sch [label="Scheduler container\nCelery beat (09:00 PKT)"];
+    rd  [label="Redis\n(queue, conversations,\npub/sub)", shape=cylinder, style=filled];
+    up  [label="Upload storage\n(volume)", shape=folder, style=filled];
+  }
+  subgraph cluster_sb { label="Supabase (ap-northeast-1)"; fontsize=17; style=rounded; color=black;
+    pg [label="PostgreSQL 17\n+ pgvector\n(RLS on)", shape=cylinder, style=filled]; }
+  llm [label="LLM API\n(Groq)"];
+  br -> web [label="HTTPS"];
+  br -> caddy [label="HTTPS / JSON,\nWSS /messages/ws"];
+  caddy -> api;
+  api -> rd; wk -> rd; sch -> rd;
+  rd -> api [label="chat:{user} push", style=dashed];
+  api -> up; wk -> up;
+  api -> pg [label="TLS, pooler :5432"]; wk -> pg;
+  wk -> llm [label="HTTPS"];
+}
