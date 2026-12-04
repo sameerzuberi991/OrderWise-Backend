@@ -150,6 +150,22 @@ def price_line(product: ProductFacts, qty: int, offers: Sequence[OfferFacts], ct
     return PricedLine(product, qty, net, tuple(applied), clamped, near_misses), fired
 
 
+def offer_beneficiaries(offer: OfferFacts, products: Sequence[ProductFacts], ctx: PricingContext
+                        ) -> tuple[ProductFacts, ...]:
+    """The products on which this offer would really take money off if the retailer
+    bought `min_qty` of them now. Uses `price_line` itself, so an offer the dashboard
+    shows is exactly an offer the engine applies: no floor, a floor at the list price,
+    or stock below `min_qty` all mean the product does not count."""
+    result = []
+    for product in products:
+        if not offer_targets(offer, product):
+            continue
+        line, _ = price_line(product, offer.min_qty, [offer], ctx)
+        if isinstance(line, PricedLine) and line.offers:
+            result.append(product)
+    return tuple(result)
+
+
 def price_basket(items: Sequence[LineInput], facts: EngineFacts, ctx: PricingContext) -> BasketPricing:
     """Price every requested product. The same product twice becomes one line."""
     merged: dict[int, int] = {}

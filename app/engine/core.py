@@ -20,8 +20,8 @@ from app.contracts import (AppliedOffer, Decision, DecisionAction, DecisionItem,
                            RetailerContext, TraceKind)
 from app.engine import rules
 from app.engine.ports import Clock, EngineStore, Explainer, TraceSink, utc_now
-from app.engine.pricing import price_basket
-from app.engine.types import BasketPricing, EngineFacts, LineInput, PricingContext
+from app.engine.pricing import offer_beneficiaries, price_basket
+from app.engine.types import BasketPricing, EngineFacts, LineInput, OfferListing, PricingContext
 
 # The intent types decide() prices. Everything else (confirm, cancel, greeting,
 # khata_query, other) is routed elsewhere by the WhatsApp agent.
@@ -79,6 +79,19 @@ class Engine:
         # 4. write
         trace_id = self._traces.save(trace)
         return _decision(action, basket, explanation.text, trace_id)
+
+    def available_offers(self, retailer: RetailerContext) -> list[OfferListing]:
+        """Offers this retailer can use right now, each with the products it really
+        discounts. Same rules as decide(), so the dashboard never shows an offer that
+        WhatsApp would refuse. Read-only: it decides nothing, so it leaves no trace."""
+        now = self._clock()
+        ctx = PricingContext(segment=retailer.segment, now=now)
+        facts = self._store.offer_catalogue(retailer.segment, now)
+        products = list(facts.products.values())
+        listings = [OfferListing(offer, found) for offer in facts.offers
+                    if (found := offer_beneficiaries(offer, products, ctx))]
+        # Ending soonest first, open-ended last.
+        return sorted(listings, key=lambda l: (l.offer.ends_at is None, l.offer.ends_at or now, l.offer.id))
 
 
 # ---------------------------------------------------------------- intake

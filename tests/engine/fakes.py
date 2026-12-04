@@ -18,6 +18,9 @@ class InMemoryStore:
         return EngineFacts(products={i: self.products[i] for i in product_ids if i in self.products},
                            offers=self.offers)
 
+    def offer_catalogue(self, segment: str | None, at: datetime) -> EngineFacts:
+        return EngineFacts(products=dict(self.products), offers=self.offers)
+
 
 class RecordingSink:
     def __init__(self):

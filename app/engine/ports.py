@@ -7,7 +7,7 @@ a saved trace for the FYP-II evaluation.
 """
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Protocol
 from uuid import UUID
 
@@ -15,6 +15,7 @@ from app.contracts import DecisionTrace, Language
 from app.engine.types import EngineFacts
 
 Clock = Callable[[], datetime]
+PKT = timezone(timedelta(hours=5), "PKT")  # business days are Pakistan days; no daylight saving
 
 
 def utc_now() -> datetime:
@@ -33,6 +34,10 @@ class EngineStore(Protocol):
 
     def pricing_facts(self, product_ids: Sequence[int], segment: str | None, at: datetime) -> EngineFacts:
         """The requested products, and the offers that could apply to them at `at`."""
+        ...
+
+    def offer_catalogue(self, segment: str | None, at: datetime) -> EngineFacts:
+        """Every offer live for this segment at `at`, and the active products they target."""
         ...
 
 

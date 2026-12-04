@@ -15,8 +15,9 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from app.contracts import DecisionTrace, Language
-from app.engine.ports import Explanation
+from app.engine.ports import PKT, Explanation
 from app.engine.rules import LineSkip, OfferSkip
+from app.engine.types import OfferFacts
 
 PROMPT_VERSION = "explain-template-v1"
 
@@ -64,6 +65,27 @@ def rs(amount: str | Decimal) -> str:
     """'14745.60' -> 'Rs 14,745.60'; '600.00' -> 'Rs 600'."""
     value = Decimal(amount)
     return f"Rs {value:,.0f}" if value == value.to_integral_value() else f"Rs {value:,.2f}"
+
+
+def discount_label(offer: OfferFacts) -> str:
+    """'5% off', '2.5% off', 'Rs 30 off each'."""
+    if offer.discount_type == "percent":
+        return f"{offer.discount_value.normalize():f}% off"
+    return f"{rs(offer.discount_value)} off each"
+
+
+def describe_offer(offer: OfferFacts, applies_to: str, *, targets_one_product: bool) -> str:
+    """Why an offer is on the retailer's dashboard, e.g. 'Rs 30 off each on Danedar
+    Black Tea 190g when you order 4 or more because you are a gold retailer until 25 Dec.'
+    Dates are shown in Pakistan time."""
+    parts = [f"{discount_label(offer)} on {applies_to if targets_one_product else applies_to.lower()}"]
+    if offer.min_qty > 1:
+        parts.append(f"when you order {offer.min_qty} or more")
+    if offer.segment:
+        parts.append(f"because you are a {offer.segment} retailer")
+    if offer.ends_at:
+        parts.append(f"until {offer.ends_at.astimezone(PKT):%d %b}")
+    return " ".join(parts) + "."
 
 
 class TemplateExplainer:

@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import Session
 
 from app import models
@@ -46,6 +46,17 @@ def _offer(row: models.Offer) -> OfferFacts | None:
         return None
 
 
+def _live_offers(segment: str | None, at: datetime) -> Select:
+    """Offers that are switched on, inside their dates and open to this segment.
+    Pricing checks every condition again, so a broader list is safe, never wrong."""
+    Offer = models.Offer
+    return (select(Offer)
+            .where(Offer.active.is_(True), Offer.starts_at <= at,
+                   or_(Offer.ends_at.is_(None), Offer.ends_at > at),
+                   or_(Offer.retailer_segment.is_(None), Offer.retailer_segment == segment))
+            .order_by(Offer.id))
+
+
 class SqlEngineStore:
     def __init__(self, sessions: SessionFactory):
         self._sessions = sessions
@@ -55,24 +66,34 @@ class SqlEngineStore:
         if not ids:
             return EngineFacts()
         at = at.astimezone(timezone.utc)
+        Offer = models.Offer
         with self._sessions() as session:
             products = {row.id: _product(row)
                         for row in session.scalars(select(models.Product).where(models.Product.id.in_(ids)))}
             if not products:
                 return EngineFacts()
             categories = sorted({p.category for p in products.values() if p.category})
-            Offer = models.Offer
-            # Only offers that could apply to this basket, this retailer and this moment.
-            # Pricing checks every condition again, so a broader list is safe, never wrong.
-            query = (select(Offer)
-                     .where(Offer.active.is_(True), Offer.starts_at <= at,
-                            or_(Offer.ends_at.is_(None), Offer.ends_at > at),
-                            or_(Offer.retailer_segment.is_(None), Offer.retailer_segment == segment),
-                            or_(Offer.product_id.in_(list(products)),
-                                and_(Offer.product_id.is_(None), Offer.category.in_(categories)),
-                                and_(Offer.product_id.is_(None), Offer.category.is_(None))))
-                     .order_by(Offer.id))
+            # Narrowed to offers that target something in this basket.
+            query = _live_offers(segment, at).where(or_(
+                Offer.product_id.in_(list(products)),
+                and_(Offer.product_id.is_(None), Offer.category.in_(categories)),
+                and_(Offer.product_id.is_(None), Offer.category.is_(None))))
             offers = tuple(o for o in map(_offer, session.scalars(query)) if o is not None)
+        return EngineFacts(products=products, offers=offers)
+
+    def offer_catalogue(self, segment: str | None, at: datetime) -> EngineFacts:
+        at = at.astimezone(timezone.utc)
+        Product = models.Product
+        with self._sessions() as session:
+            offers = tuple(o for o in map(_offer, session.scalars(_live_offers(segment, at))) if o is not None)
+            if not offers:
+                return EngineFacts()
+            query = select(Product).where(Product.active.is_(True))
+            if not any(o.product_id is None and o.category is None for o in offers):  # no offer on everything
+                ids = [o.product_id for o in offers if o.product_id is not None]
+                categories = sorted({o.category for o in offers if o.product_id is None and o.category})
+                query = query.where(or_(Product.id.in_(ids), Product.category.in_(categories)))
+            products = {row.id: _product(row) for row in session.scalars(query.order_by(Product.id))}
         return EngineFacts(products=products, offers=offers)
 
 

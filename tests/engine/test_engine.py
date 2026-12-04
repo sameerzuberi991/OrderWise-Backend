@@ -1,4 +1,5 @@
 """The whole Engine with in-memory fakes: no database, no network, a fixed clock."""
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -113,6 +114,24 @@ def test_explanation_never_mentions_the_floor():
     assert sink.saved[0].outcome["lines"][0]["floor_clamped"] is True
     assert "floor" not in decision.explanation.lower()
     assert decision.items[0].net_unit_price == D("95.00")
+
+
+# ---------------------------------------------------------------- dashboard offers
+def test_available_offers_lists_only_usable_offers_ending_soonest_first():
+    open_ended = offer(id=7, name="4% off Surf Excel")
+    ends_soon = offer(id=8, name="Tea week", product_id=21, ends_at=NOW + timedelta(days=2))
+    ends_later = offer(id=9, name="Rs 20 off Surf", discount_type="flat", discount_value=D("20"),
+                       ends_at=NOW + timedelta(days=9))
+    gold_only = offer(id=10, name="Gold tea", product_id=21, segment="gold")
+    no_floor = offer(id=11, name="Soap", product_id=40)
+    soap = product(id=40, name="Soap", floor=None)
+    engine, _, sink = make_engine(products=(product(), TEA, soap),
+                                  offers=(open_ended, ends_soon, ends_later, gold_only, no_floor))
+
+    listings = engine.available_offers(SHOP)  # SHOP is "regular"
+    assert [l.offer.id for l in listings] == [8, 9, 7]
+    assert [p.id for p in listings[0].products] == [21]
+    assert sink.saved == []  # listing offers decides nothing, so it leaves no trace
 
 
 # ---------------------------------------------------------------- what decide() accepts

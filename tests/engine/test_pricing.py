@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.engine.pricing import price_basket, price_line
+from app.engine.pricing import offer_beneficiaries, price_basket, price_line
 from app.engine.rules import LineSkip
 from app.engine.types import EngineFacts, LineInput, OfferFacts, PricedLine, PricingContext, SkippedLine
 from tests.engine.builders import NOW, ctx, offer, product
@@ -197,6 +197,27 @@ def test_basket_merges_duplicates_keeps_order_and_skips_unknown_products():
     assert basket.skipped == (SkippedLine(99, 1, LineSkip.UNKNOWN),)
     assert basket.rules_fired == ("list_price:14", "offer_match:7", "offer_pick:7:best_single", "floor_ok:14",
                                   "list_price:21", "skip:99:unknown")
+
+
+# ---------------------------------------------------------------- which products an offer really discounts
+def test_offer_counts_only_products_it_would_really_discount():
+    spice = offer(id=3, name="3% off all spices", product_id=None, category="spices", min_qty=12)
+    products = [
+        product(id=1, category="spices", list_price=D("150.00"), floor=D("128.00")),            # counts
+        product(id=2, category="spices", list_price=D("150.00"), floor=None),                   # no floor
+        product(id=3, category="spices", list_price=D("150.00"), floor=D("150.00")),            # floor at list
+        product(id=4, category="spices", list_price=D("150.00"), floor=D("128.00"), stock=10),  # short of 12
+        product(id=5, category="spices", list_price=D("150.00"), floor=D("128.00"), active=False),
+        product(id=6, category="tea", list_price=D("150.00"), floor=D("128.00")),               # not targeted
+    ]
+    assert [p.id for p in offer_beneficiaries(spice, products, ctx())] == [1]
+
+
+def test_offer_outside_its_dates_or_segment_discounts_nothing():
+    products = [product()]
+    assert offer_beneficiaries(offer(segment="gold"), products, ctx(segment="regular")) == ()
+    assert offer_beneficiaries(offer(ends_at=NOW), products, ctx()) == ()
+    assert offer_beneficiaries(offer(), products, ctx()) == (product(),)
 
 
 # ---------------------------------------------------------------- invariants on the inputs

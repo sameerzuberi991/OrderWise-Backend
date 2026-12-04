@@ -7,7 +7,7 @@ validation beyond a few invariants, because only our own code creates them.
 """
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -133,6 +133,33 @@ class BasketPricing:
     @property
     def total(self) -> Decimal:
         return sum((line.line_total for line in self.lines), ZERO)
+
+
+@dataclass(frozen=True, slots=True)
+class OfferListing:
+    """An offer a retailer can use right now, and the products it really discounts."""
+    offer: OfferFacts
+    products: tuple[ProductFacts, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class OrderLine:
+    """One product on one past order: the raw material for reorder prediction."""
+    order_id: int
+    product_id: int
+    ordered_at: datetime       # timezone-aware
+    qty: int                   # pieces
+
+
+@dataclass(frozen=True, slots=True)
+class ReorderPrediction:
+    product_id: int
+    purchases: int             # separate days the retailer bought it
+    median_gap_days: int
+    usual_qty: int             # pieces
+    last_ordered_on: date      # Pakistan date
+    next_due_on: date          # when they are likely to run out
+    remind_on: date
 
 
 @dataclass(frozen=True, slots=True)
