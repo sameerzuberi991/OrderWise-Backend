@@ -6,7 +6,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -32,9 +32,19 @@ def my_profile(retailer_id: int = Depends(current_retailer_id), db: Session = De
     return db.get(Retailer, retailer_id)
 
 
-@router.get("", response_model=list[RetailerOut], dependencies=[Depends(require_role("distributor"))])
+class RetailerAccountOut(RetailerOut):
+    balance: Money   # khata: positive = the shop owes the distributor
+
+
+@router.get("", response_model=list[RetailerAccountOut], dependencies=[Depends(require_role("distributor"))])
 def list_retailers(db: Session = Depends(get_db)):
-    return db.scalars(select(Retailer).order_by(Retailer.name)).all()
+    """Every shop with its khata balance, for the distributor's Retailers page."""
+    signed = case((KhataEntry.entry_type == "credit", -KhataEntry.amount), else_=KhataEntry.amount)
+    balances = dict(db.execute(select(KhataEntry.retailer_id, func.coalesce(func.sum(signed), 0))
+                               .group_by(KhataEntry.retailer_id)).all())
+    return [RetailerAccountOut(id=r.id, name=r.name, phone=r.phone, area=r.area, segment=r.segment,
+                               balance=balances.get(r.id, Decimal(0)))
+            for r in db.scalars(select(Retailer).order_by(Retailer.name))]
 
 
 class PaymentIn(BaseModel):

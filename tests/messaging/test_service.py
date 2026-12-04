@@ -341,6 +341,33 @@ def test_a_number_picks_the_product_then_the_next_question_follows(known_shop, c
     assert sender.outbox[-1]["text"].startswith("Rose Syrup 800ml ke ek carton")
 
 
+def test_a_product_we_dont_sell_gets_a_not_in_stock_reply_not_unrelated_options(known_shop, catalogue,
+                                                                                 monkeypatch):
+    """Decided 4 Dec 2026: a best match below NOT_STOCKED_BELOW is something we don't sell."""
+    monkeypatch.setattr(service, "NOT_STOCKED_BELOW", 0.88)   # the real e5 value (conftest lowers it)
+    catalogue["cement"] = [found(SURF.id, 0.84, SURF.name), found(SYRUP.id, 0.83, SYRUP.name)]
+    assert say("2 carton cement chahiye") is None
+    assert sender.outbox[-1]["text"] == 'Maaf kijiye, "cement" hamare paas stock mein nahi hai.'
+    assert load_session(USER).stage is Stage.idle and known_shop.decided == []
+
+
+def test_the_rest_of_an_order_is_still_quoted_after_a_product_we_dont_sell(known_shop, catalogue, monkeypatch):
+    monkeypatch.setattr(service, "NOT_STOCKED_BELOW", 0.88)
+    catalogue["surf"] = [found(SURF.id, 1.0, SURF.name)]
+    catalogue["cement"] = [found(SURF.id, 0.84, SURF.name)]
+    say("2 carton surf aur 2 carton cement chahiye")
+    reply = sender.outbox[-1]["text"]
+    assert reply.startswith('Maaf kijiye, "cement" hamare paas stock mein nahi hai.\n\nAap ka order:')
+    assert [i.product_id for i in known_shop.decided[0].items] == [SURF.id]
+
+
+def test_a_close_but_unclear_match_is_still_asked_about(known_shop, catalogue, monkeypatch):
+    monkeypatch.setattr(service, "NOT_STOCKED_BELOW", 0.88)
+    catalogue["masala"] = [found(SURF.id, 0.93, SURF.name), found(SYRUP.id, 0.92, SYRUP.name)]
+    say("2 carton masala chahiye")
+    assert "1. Surf Excel 1kg\n2. Rose Syrup 800ml" in sender.outbox[-1]["text"]
+
+
 @pytest.mark.parametrize("reply", ["kya?", "9"])   # not a number, or no option 9
 def test_anything_but_an_answer_is_read_as_a_new_message(known_shop, catalogue, reply):
     catalogue["sharbat"] = [found(SURF.id, 0.86, SURF.name), found(SYRUP.id, 0.85, SYRUP.name)]

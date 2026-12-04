@@ -31,7 +31,8 @@ def _aware(value: datetime) -> datetime:
 
 def _product(row: models.Product) -> ProductFacts:
     return ProductFacts(id=row.id, name=row.name, category=row.category, list_price=row.unit_price,
-                        floor=row.price_floor, stock=row.stock_level, active=row.active)
+                        floor=row.price_floor, stock=row.stock_level, active=row.active,
+                        expiry_date=row.expiry_date)
 
 
 def _offer(row: models.Offer) -> OfferFacts | None:

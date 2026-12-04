@@ -25,17 +25,18 @@ implements it in their module.
 
 | Ref | Question | Agreed answer | Owner | Status |
 |-----|----------|---------------|-------|--------|
-| G1 | Can `decide()` read the database? | Yes: `decide(intent, retailer, db)`. | Faizan | Built (signature; stand-in prices from the database) |
+| G1 | Can `decide()` read the database? | Yes: `decide(intent, retailer, db)`. | Faizan | Built (the real engine, merged 4 Dec) |
 | G2 | How are “haan / nahi” represented? | `confirm` and `cancel` intent types; an `awaiting_confirm` conversation stage. Orders are placed only after `confirm`. | Unaiza, Faizan | Built (intent types, stage; “haan” places the order once per quote) |
 | G3 | Where are cartons, petis, dozens and “adha” converted? | `products.pack_size` = pieces per carton/peti (NULL = not sold by the carton). The NLU converts to pieces before the engine; the engine and orders only ever see whole pieces. | Unaiza, Faizan, Sameer | Built (column, seed, inventory API, conversion in `normalise_units`) |
 | G4 | Where are sent reminders recorded? | `reminders` table, unique on retailer + product + due_on. | Faizan | Built (table); job: To build |
 | G5 | Basket-total offers? | Per-line offers only for FYP-I. The basket rule was removed from the stand-in engine. `min_order_value` only if FYP-II needs it. | Faizan | Built |
 | G6 | Khata balance in the engine’s context | `retailer_context(retailer, db)` fills `khata_balance`. | Sameer | Built |
-| G7 | List price or price after offers? | `DecisionItem.unit_price` = list price; `net_unit_price` = after offers, never below the floor; `line_total` = qty × net. `order_items.unit_price` stores the net price. | Faizan, Sameer | Built (format); `place_order` still stores the list price: To build (Sameer) |
+| G7 | List price or price after offers? | `DecisionItem.unit_price` = list price; `net_unit_price` = after offers, never below the floor; `line_total` = qty × net. `order_items.unit_price` stores the net price. | Faizan, Sameer | Built (4 Dec): `place_order` stores the engine's net price; chat orders keep the quoted price after “haan”, web orders and one-tap reorders are priced by `decide()` and linked to its trace |
 | G8 | Where did an order come from? | `orders.source` (`whatsapp` / `web`) and `orders.trace_id`. | Sameer | Built. **Open (1 Dec):** orders placed in the in-app chat are still stored as `whatsapp`; rename the value (e.g. `chat`) together with the dashboards that read it |
 | G9 | Opt-in and the 24-hour window | Was: `retailers.whatsapp_opt_in_at` gated proactive sends and `last_inbound_at` picked free text or a template under Meta's 24-hour rule. | Unaiza | **Changed (1 Dec):** no 24-hour window or templates in-app, and that code is gone. Proposed: rename the column to `push_opt_in_at` and gate push notifications on it; `last_inbound_at` is kept in the conversation for analytics. To confirm with Faizan and the supervisor before wiring it |
-| G10 | Embeddings for product matching | `intfloat/multilingual-e5-small` (sentence-transformers), so `product_aliases.embedding vector(384)`; every product’s own name added as an alias. A match is taken at ≥ 0.90 and at least 0.03 ahead of the next product, otherwise ask back with numbered options (changed 30 Nov from ≥ 0.82 after calibration: 0.82 accepted 7 of 8 products we don’t stock). Missing vectors are filled in before matching. | Unaiza | Built (also in Supabase) |
-| — | Web one-tap reorder | Places the order at today’s list price until the engine exists; then it goes through `decide()`, shows the priced Decision and is confirmed with its `trace_id`. | Faizan, Sameer | Built (first half) |
+| G10 | Embeddings for product matching | `intfloat/multilingual-e5-small` (sentence-transformers), so `product_aliases.embedding vector(384)`; every product’s own name added as an alias. A match is taken at ≥ 0.90 and at least 0.03 ahead of the next product, otherwise ask back with numbered options (changed 30 Nov from ≥ 0.82 after calibration: 0.82 accepted 7 of 8 products we don’t stock). Missing vectors are filled in before matching. A best match below 0.88 is something we don't sell: the reply is “we don't have X in stock” instead of unrelated options, and the rest of the order is still quoted (decided 4 Dec, calibrated on the seeded catalogue: items we don't stock score 0.81–0.89, our names and aliases 0.90–1.00; generic words such as “oil” and “detergent” were added as aliases). | Unaiza | Built (also in Supabase) |
+| — | Web one-tap reorder | Goes through `decide()`: the order stores the engine's net prices and its `trace_id`. A separate confirm step showing the Decision first is not built. | Faizan, Sameer | Built (4 Dec, priced by the engine) |
+| — | Expired stock (4 Dec) | A product past its due date (a Pakistan date) is never quoted, offered, suggested or ordered: the engine skips the line as `expired` and says so, `place_order` leaves it out. “Remove expired” still takes it off the shelf. | Faizan, Sameer | Built |
 | — | Route names | Keep the built names: `/me/...`, `/me/invoices`, `/inventory`, `/orders/{id}/fulfill`. The architecture map was updated to match (`docs/architecture-map.md`). | All | Agreed |
 | — | Which offer wins? | Per line: the single non-stackable offer that saves the most (tie: lowest id), then stackable offers on top; never below the floor. | Faizan | To build |
 | — | Reorder prediction | Median gap between orders (needs ≥ 3 orders); usual quantity = median; remind 2 days before the predicted date at 09:00 PKT. Croston as a later comparison. | Faizan | To build |
@@ -63,7 +64,7 @@ what the agent does in the demo.
 | Messages that are not orders | Greetings, khata and price questions, haggling and anything not understood get a short Groq reply written only from our own facts (khata balance, the engine’s prices). A guard rejects any number not in those facts, links and the wrong script; a fixed reply goes out instead. Greetings and “not understood” offer *1* to repeat the last order. | Built (prompt `reply-v1`) |
 | Where a quoted price comes from | Price questions and haggling are priced by `decide()` as an order that is never kept, so offers count once the real engine lands. | Built |
 | “Wohi pichla order” | The chat side loads the last order’s lines and passes them to `decide()`, as the web reorder does. | Built; Faizan to confirm |
-| Order placed differently from the quote | After “haan” the reply names every difference: fewer pieces in stock, a line left out, a different price (while `place_order` stores the list price, G7). | Built |
+| Order placed differently from the quote | After “haan” the reply names every difference: fewer pieces in stock, a line left out, a different price (since 4 Dec the order keeps the quoted price, G7, so this only happens if the quote was stale). | Built |
 | Re-seeding and new products | No manual step: matching fills in missing alias vectors first. | Built |
 
 ## D. Setup
@@ -79,7 +80,6 @@ what the agent does in the demo.
 
 | Stand-in | Replace with | Owner |
 |----------|--------------|-------|
-| `app/engine/__init__.py` `decide()`: list prices from the database, no offers | The real engine (offers, floor, explanations, traces) | Faizan |
-| `app/engine/insights.py`: offers listed from the table, suggestions = most-ordered | Engine offer matching and reorder prediction | Faizan |
+| Nothing in the engine: the real `decide()`, offers, reorder suggestions and reminders replaced the stand-ins (merged 4 Dec). | | |
 
 Keep the function signatures when you replace the bodies; everything else is built against them.

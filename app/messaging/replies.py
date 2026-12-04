@@ -24,6 +24,17 @@ ASK_WHICH = {
     Language.roman_ur: '"{query}": kaun sa chahiye?\n{options}\nNumber likh dein, ya naam dobara likhein.',
     Language.ur: '"{query}": کون سا چاہیے؟\n{options}\nنمبر لکھ دیں، یا نام دوبارہ لکھیں۔',
 }
+NOT_STOCKED = {   # a product we don't sell at all (best match below NOT_STOCKED_BELOW; decided 4 Dec 2026)
+    Language.en: "Sorry, we don't have {items} in stock.",
+    Language.roman_ur: "Maaf kijiye, {items} hamare paas stock mein nahi hai.",
+    Language.ur: "معذرت، {items} ہمارے پاس اسٹاک میں نہیں ہے۔",
+}
+
+
+def not_stocked_text(queries: list[str], language: Language) -> str:
+    return NOT_STOCKED[reply_language(language)].format(items=", ".join(f'"{q}"' for q in queries))
+
+
 ASK_NOT_FOUND = {
     Language.en: 'Sorry, we couldn\'t find "{query}". Please type the product name again.',
     Language.roman_ur: 'Maaf kijiye, "{query}" nahi mila. Product ka naam dobara likhein.',

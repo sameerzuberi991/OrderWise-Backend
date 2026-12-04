@@ -468,7 +468,7 @@ App*→*WS /messages/ws*→*Redis queue*→*process_inbound*→*understand*→*r
 
     note
 
-    Built on the chat side (30 Nov) with today's `place_order(db, retailer_id, [(product_id, qty)], source="whatsapp", trace_id)`, once per quote (`placed:{trace_id}`). It still stores the list price and caps lines at stock, so the reply names every way the order differs from the quote until it takes `DecisionItem`s and stores `net_unit_price` (G7).
+    Built on the chat side (30 Nov) with today's `place_order(db, retailer_id, [(product_id, qty)], source="whatsapp", trace_id)`, once per quote (`placed:{trace_id}`). Since 4 Dec it is given the quote's `net_unit_price`s and stores them (G7). It still caps lines at stock, so the reply names any way the order differs from the quote.
 
     tables
 
@@ -735,11 +735,11 @@ Every HTTP route the FYP-I demo needs. Retailer routes live under `/me` (decided
 | POST | `/dev/simulate` | distributor, dev | `{phone, text}` → `{replies[], debug{language, stage, intent, ask, matches, decision}}` | Unaiza | Built |
 | Retailer dashboard |  |  |  |  |  |
 | GET | `/me/orders` | retailer | `?limit` → `OrderOut[]` | Sameer | Built |
-| POST | `/me/orders/{id}/reorder` | retailer | → places the order at today’s list price now; → `Decision` to confirm once the engine exists | Sameer | Built (first half) |
-| POST | `/me/orders` | retailer | `{items}` → `{order, added, skipped}`; `trace_id` once the engine prices it | Sameer | Built |
+| POST | `/me/orders/{id}/reorder` | retailer | → `{order, added, skipped}`, priced by `decide()` (offers, floor) with its `trace_id` | Sameer | Built |
+| POST | `/me/orders` | retailer | `{items}` → `{order, added, skipped}`, priced by `decide()` with its `trace_id` | Sameer | Built |
 | GET | `/me/khata` | retailer | `?since` → `{balance, entries[]}` | Sameer | Built |
-| GET | `/me/offers` | retailer | → `OfferView[]` | Faizan | Stand-in |
-| GET | `/me/reorder-suggestions` | retailer | → `Suggestion[]` | Faizan | Stand-in |
+| GET | `/me/offers` | retailer | → `OfferView[]` | Faizan | Built |
+| GET | `/me/reorder-suggestions` | retailer | → `Suggestion[]` | Faizan | Built |
 | Reconciliation |  |  |  |  |  |
 | POST | `/me/invoices` | retailer | multipart `file` → `202 {invoice_id, status}` | Sameer | Built |
 | POST | `/me/invoices/manual` | retailer | `InvoiceDraft` → `{invoice_id}` | Sameer | Built |

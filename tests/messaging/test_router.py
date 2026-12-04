@@ -13,7 +13,7 @@ from app.main import app
 from app.messaging.service import NOT_REGISTERED, refresh_aliases
 from app.messaging.session import load_session
 from app.messaging.types import Stage
-from app.models import Message, Order, User
+from app.models import Message, Order, Product, User
 from app.security import create_access_token
 from app.services.orders import load_orders
 
@@ -130,11 +130,41 @@ def test_end_to_end_wohi_pichla_order_quotes_the_last_order(client, retailer_aut
 
 def test_end_to_end_a_carton_of_unknown_size_is_asked_about_and_the_answer_settles_it(
         client, retailer_auth, catalogue, real_send):
+    syrup = catalogue.scalar(select(Product).where(Product.sku == "GT-SYR-800"))
+    syrup.expiry_date = None   # seeded as expired; here it only stands for a product with no pack size
+    catalogue.commit()
     assert say(client, retailer_auth, "2 carton rose syrup 800ml chahiye") == [   # Rose Syrup has no pack size
         "Rose Syrup 800ml ke ek carton mein kitne piece hain? Sirf number likh dein."]
     [quote] = say(client, retailer_auth, "12")
     assert "Rose Syrup 800ml: 24 piece" in quote
     assert load_session(shop_login(catalogue).id).stage is Stage.awaiting_confirm
+
+
+def test_end_to_end_haan_places_the_order_at_the_quoted_offer_price(client, retailer_auth, catalogue, real_send):
+    """G7: the order keeps the price the quote showed, offers included."""
+    before = catalogue.scalar(select(func.max(Order.id)))
+    [quote] = say(client, retailer_auth, "7 ketchup chahiye")   # seeded: 5% off at 6 or more
+    assert "Total: *Rs 3,657.50*" in quote
+    [receipt] = say(client, retailer_auth, "haan")
+    assert "Rs 3,657.50" in receipt and "tabdeeli" not in receipt   # no "differs from the quote" note
+    [order] = new_orders(catalogue, before)
+    assert [(i.quantity, i.unit_price) for i in order.items] == [(7, Decimal("522.50"))]
+
+
+def test_end_to_end_a_product_we_dont_sell_is_answered_not_in_stock(client, retailer_auth, catalogue, real_send):
+    assert say(client, retailer_auth, "2 carton cement chahiye") == [
+        'Maaf kijiye, "cement" hamare paas stock mein nahi hai.']
+    assert load_session(shop_login(catalogue).id).stage is Stage.idle
+
+
+def test_end_to_end_an_expired_product_is_never_quoted(client, retailer_auth, catalogue, real_send):
+    before = catalogue.scalar(select(func.max(Order.id)))
+    say(client, retailer_auth, "2 carton rose syrup 800ml chahiye")   # seeded as expired; asks the carton size
+    [reply] = say(client, retailer_auth, "12")
+    assert reply == ("Maaf kijiye, in mein se koi item abhi order nahi ho sakta. "
+                     "Rose Syrup 800ml ka stock expire ho gaya hai, isliye order mein nahi dala.")
+    assert load_session(shop_login(catalogue).id).stage is not Stage.awaiting_confirm
+    assert say(client, retailer_auth, "haan") and new_orders(catalogue, before) == []
 
 
 def test_end_to_end_a_login_with_no_shop_is_told_so(client, catalogue, real_send):

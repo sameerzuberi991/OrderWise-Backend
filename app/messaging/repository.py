@@ -149,12 +149,14 @@ def last_order_items(db: Session, retailer_id: int) -> list[IntentItem]:
 
 
 def create_order(db: Session, retailer_id: int, decision: Decision) -> tuple[Optional[int], list[dict], list[dict]]:
-    """The confirmed Decision as a pending chat order, through place_order, committed.
+    """The confirmed Decision as a pending chat order, through place_order, at the
+    prices it quoted, committed.
     Linked to the decision's trace when the engine saved one. Returns (order id, or
     None when nothing could be ordered; the lines added; the lines left out)."""
     wanted = [(item.product_id, int(item.qty)) for item in decision.items]
+    prices = {item.product_id: item.net_unit_price for item in decision.items}   # the quoted price (G7)
     order, added, skipped = place_order(db, retailer_id, wanted, source="whatsapp",
-                                        trace_id=_saved_trace(db, decision.trace_id))
+                                        trace_id=_saved_trace(db, decision.trace_id), prices=prices)
     if order is None:
         db.rollback()
         return None, added, skipped

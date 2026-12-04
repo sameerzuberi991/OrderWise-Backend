@@ -70,7 +70,8 @@ _EN = _Wording(
     empty="What do you need? Just type the item and how many.",
     skipped={LineSkip.UNKNOWN: "Couldn't find one item, could you type its name again?",
              LineSkip.INACTIVE: "We don't stock {name} any more, so it's not in the order.",
-             LineSkip.OUT_OF_STOCK: "{name} is out of stock right now, so it's not in the order."},
+             LineSkip.OUT_OF_STOCK: "{name} is out of stock right now, so it's not in the order.",
+             LineSkip.EXPIRED: "Our {name} stock has expired, so it's not in the order."},
 )
 
 _ROMAN_UR = _Wording(
@@ -83,7 +84,8 @@ _ROMAN_UR = _Wording(
     empty="Bataiye kya chahiye? Item ka naam aur kitne chahiye, bas yeh likh dein.",
     skipped={LineSkip.UNKNOWN: "Ek item humein list mein nahi mila, uska naam dobara likh dein?",
              LineSkip.INACTIVE: "{name} ab hum nahi rakhte, isliye order mein nahi dala.",
-             LineSkip.OUT_OF_STOCK: "{name} abhi stock mein nahi hai, isliye order mein nahi dala."},
+             LineSkip.OUT_OF_STOCK: "{name} abhi stock mein nahi hai, isliye order mein nahi dala.",
+             LineSkip.EXPIRED: "{name} ka stock expire ho gaya hai, isliye order mein nahi dala."},
 )
 
 

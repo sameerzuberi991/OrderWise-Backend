@@ -101,9 +101,9 @@ working against the retailer's records.
       (e.g. pending → confirmed → dispatched → delivered)
 - [ ] Product configuration: prices, **price floors**, offers and discount rules.
       The schema is Faizan's; you expose the CRUD with validation.
-- [ ] Receivables: khata per retailer (who owes what)
+- [x] Receivables: khata per retailer (who owes what) *(4 Dec: the Khata page lists every shop's balance and records payments)*
 - [ ] Reconciliation v2: a cross-retailer reconciliation view and status per retailer
-- [ ] Demand and order-volume overview, plus top products (reuse the analytics logic)
+- [x] Demand and order-volume overview, plus top products (reuse the analytics logic) *(4 Dec: the Insights page)*
 - [x] Remove the by-area and Brand-only analytics (out of scope) *(done 29 Nov with the Node routes)*
 
 ## Phase 4 — Offline sync API (Mar – Apr 2027)

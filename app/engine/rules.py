@@ -23,6 +23,7 @@ class LineSkip(StrEnum):
     UNKNOWN = "unknown"
     INACTIVE = "inactive"
     OUT_OF_STOCK = "out_of_stock"
+    EXPIRED = "expired"            # past its due date: never sold (decided 4 Dec 2026)
 
 
 class Pick(StrEnum):

@@ -34,6 +34,11 @@ ITEM_TYPES = {IntentType.order, IntentType.reorder, IntentType.price_query, Inte
 # runner-up by MATCH_MARGIN; otherwise ask which product they meant.
 MATCH_THRESHOLD = 0.90
 MATCH_MARGIN = 0.03
+# Below this the best match is a product we don't sell at all: the retailer is told
+# so instead of being offered unrelated products (decided 4 Dec 2026). Calibrated on
+# the seeded catalogue: items we don't stock (cement, sugar, atta, daal, chicken...)
+# score 0.81-0.89 against it, names and aliases of what we sell 0.90-1.00.
+NOT_STOCKED_BELOW = 0.88
 
 # A model-written reply longer than this is not sent; chat replies here are 2-3 sentences.
 MAX_REPLY_CHARS = 600
@@ -64,7 +69,16 @@ def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
     if state.language is None or (intent.type not in (IntentType.confirm, IntentType.cancel)
                                   and _has_letters(msg.text)):
         state.language = intent.language  # "haan", "ok" or a bare "1" doesn't switch the reply language
+    missing: list[str] = []
     if intent.type in ITEM_TYPES and intent.items:
+        kept, missing = drop_unstocked(db, intent.items)
+        if not kept:   # nothing in the message is something we sell
+            state.stage = Stage.idle
+            session.save_session(msg.user_id, state)
+            send_message(msg.user_id, replies.not_stocked_text(missing, state.language), db=db)
+            log.info("message %s from retailer %s: not stocked %s", msg.message_id, retailer.id, missing)
+            return None
+        intent = intent.model_copy(update={"items": kept})
         try:
             items = resolve_products(db, intent.items)
             if intent.type in (IntentType.order, IntentType.reorder):
@@ -74,13 +88,15 @@ def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
             state.stage, state.pending_intent, state.pending_ask = (
                 Stage.awaiting_clarify, intent.model_copy(update={"items": need.items}), need.ask)
             session.save_session(msg.user_id, state)
-            send_message(msg.user_id, ask_text(need.ask, state.language), db=db)
+            send_message(msg.user_id, _with_not_stocked(missing, ask_text(need.ask, state.language), state.language),
+                         db=db)
             log.info("message %s from retailer %s: asked %s about line %d", msg.message_id, retailer.id,
                      need.ask.kind, need.ask.item_index + 1)
             return None
     reply = _respond(db, retailer, state, intent)
     session.save_session(msg.user_id, state)
     if reply is not None:
+        reply = _with_not_stocked(missing, reply, state.language)
         send_message(msg.user_id, reply, db=db)
     log.info("message %s from retailer %s: %s, %s, %d item(s), now %s", msg.message_id, retailer.id,
              intent.type.value, intent.language.value, len(intent.items), state.stage.value)
@@ -148,8 +164,8 @@ def _quote(db: Session, retailer, state: ConversationState, intent: Intent) -> s
         intent = intent.model_copy(update={"items": items})
     decision = decide(intent, retailer_context(retailer, db), db)
     db.commit()   # keep the engine's decision trace; decide() does not commit
-    if not decision.items:
-        return replies.NOTHING_PRICED[lang]
+    if not decision.items:   # the engine's explanation says why (out of stock, expired, ...)
+        return f"{replies.NOTHING_PRICED[lang]} {decision.explanation}".strip()
     state.stage, state.pending_decision = Stage.awaiting_confirm, decision
     return replies.render_reply(decision, lang)
 
@@ -287,6 +303,34 @@ def _has_letters(text: str) -> bool:
 
 
 # ---------------------------------------------------------------- products and units
+def _with_not_stocked(missing: list[str], reply: str, language: Optional[Language]) -> str:
+    """The reply, after a line saying which of the items asked for we don't sell."""
+    return f"{replies.not_stocked_text(missing, language)}\n\n{reply}" if missing else reply
+
+
+def drop_unstocked(db: Session, items: list[IntentItem]) -> tuple[list[IntentItem], list[str]]:
+    """(the lines that are something we sell, the queries that are not). A line whose
+    best match scores below NOT_STOCKED_BELOW is dropped; a line matched well enough
+    to take without asking comes back with its product_id set, so resolve_products
+    does not match it again. Lines in between are left for resolve_products to ask about."""
+    if all(item.product_id is not None or not item.query for item in items):
+        return list(items), []
+    if repository.aliases_need_refresh(db):
+        refresh_aliases(db)   # a re-seed or an /inventory change left names unembedded
+    kept, missing = [], []
+    for item in items:
+        if item.product_id is not None or not item.query:
+            kept.append(item)
+            continue
+        matches = repository.match_product(db, item.query, k=3)
+        if not matches or matches[0].score < NOT_STOCKED_BELOW:
+            missing.append(item.query)
+            continue
+        best = accepted_match(matches)
+        kept.append(item.model_copy(update={"product_id": best.product_id}) if best else item)
+    return kept, missing
+
+
 class NeedsAnswer(Exception):
     """resolve_products could not settle a line: `ask` is the question for the
     retailer, `items` the lines as far as they were resolved."""

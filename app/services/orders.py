@@ -1,12 +1,13 @@
 """Order helpers shared by the distributor and retailer endpoints."""
 import uuid
-from collections.abc import Sequence
-from datetime import datetime
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.engine.ports import PKT
 from app.models import KhataEntry, Order, OrderItem, Product
 
 ZERO = Decimal("0")
@@ -53,11 +54,21 @@ def fulfil(db: Session, order: Order) -> None:
                           order_id=order.id, note=f"Order #{order.id} delivered"))
 
 
+def is_expired(product: Product, today: date | None = None) -> bool:
+    """Past its due date (a Pakistan date): never sold."""
+    today = today or datetime.now(PKT).date()
+    return product.expiry_date is not None and product.expiry_date < today
+
+
 def place_order(db: Session, retailer_id: int, wanted: list[tuple[int, int]], *, source: str = "web",
-                trace_id: uuid.UUID | None = None) -> tuple[Order | None, list[dict], list[dict]]:
+                trace_id: uuid.UUID | None = None, prices: Mapping[int, Decimal] | None = None
+                ) -> tuple[Order | None, list[dict], list[dict]]:
     """Create a pending order from (product_id, quantity) pairs, capped at what is in stock.
     `source` is whatsapp (the chat, still so named; G8) or web; `trace_id` is the engine decision that priced it, if any.
-    Returns (order or None, added lines, skipped lines). The caller commits."""
+    `prices` are the engine's net prices per piece (after offers, never below the floor);
+    each line stores its net price, or today's list price for a product the engine did
+    not price (G7). Expired products are left out. Returns (order or None, added lines,
+    skipped lines). The caller commits."""
     merged: dict[int, int] = {}
     for pid, qty in wanted:  # the same product twice becomes one line
         merged[pid] = merged.get(pid, 0) + qty
@@ -72,13 +83,17 @@ def place_order(db: Session, retailer_id: int, wanted: list[tuple[int, int]], *,
             skipped.append({"product_id": pid, "name": product.name if product else f"Product {pid}",
                             "reason": "no longer sold"})
             continue
+        if is_expired(product):
+            skipped.append({"product_id": pid, "name": product.name, "reason": "expired"})
+            continue
         if product.stock_level <= 0:
             skipped.append({"product_id": pid, "name": product.name, "reason": "out of stock"})
             continue
         granted = min(qty, product.stock_level)
-        lines.append(OrderItem(product_id=pid, quantity=granted, unit_price=product.unit_price))
+        price = (prices or {}).get(pid, product.unit_price)
+        lines.append(OrderItem(product_id=pid, quantity=granted, unit_price=price))
         added.append({"product_id": pid, "name": product.name, "quantity": granted,
-                      "requested": qty, "unit_price": product.unit_price})
+                      "requested": qty, "unit_price": price})
 
     if not lines:
         return None, added, skipped

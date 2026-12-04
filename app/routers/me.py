@@ -1,5 +1,6 @@
 """The logged-in retailer's own data. Every query is scoped by current_retailer_id,
 never by an id taken from the request."""
+import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
@@ -9,9 +10,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.contracts import Money
+from app.contracts import Intent, IntentItem, IntentType, Language, Money
 from app.db import get_db
 from app.deps import current_retailer_id
+from app.engine import build_engine
 from app.engine.insights import OfferView, ReorderSuggestion, offers_for, reorder_suggestions
 from app.identity import retailer_context
 from app.models import KhataEntry, Order, Retailer
@@ -103,14 +105,7 @@ def reorder(order_id: int, retailer_id: int = Depends(current_retailer_id), db: 
     past = next(iter(load_orders(db, retailer_id=retailer_id, order_id=order_id)), None)
     if past is None:
         raise HTTPException(404, "Order not found.")
-    order, added, skipped = place_order(db, retailer_id, [(i.product_id, i.quantity) for i in past.items])
-    if order is None:
-        db.rollback()
-        raise HTTPException(409, "None of these items can be ordered right now: "
-                                 + ", ".join(f"{s['name']} ({s['reason']})" for s in skipped) + ".")
-    db.commit()
-    fresh = load_orders(db, retailer_id=retailer_id, order_id=order.id)[0]
-    return ReorderOut(order=order_out(fresh), added=added, skipped=skipped)
+    return _place_priced(db, retailer_id, [(i.product_id, i.quantity) for i in past.items])
 
 
 @router.get("/khata", response_model=KhataOut)
@@ -161,9 +156,20 @@ class NewOrderIn(BaseModel):
 def place_new_order(body: NewOrderIn, retailer_id: int = Depends(current_retailer_id),
                            db: Session = Depends(get_db)):
     """Place an order from chosen products (e.g. the reorder suggestions), capped at stock."""
-    order, added, skipped = place_order(db, retailer_id, [(i.product_id, i.quantity) for i in body.items])
+    return _place_priced(db, retailer_id, [(i.product_id, i.quantity) for i in body.items])
+
+
+def _place_priced(db: Session, retailer_id: int, wanted: list[tuple[int, int]]) -> ReorderOut:
+    """A web order priced by the engine exactly as the chat prices it: offers applied,
+    never below the floor, linked to the decision's trace (G7). Committed."""
+    intent = Intent(type=IntentType.order, language=Language.en, raw_text="[web order]",
+                    items=[IntentItem(product_id=pid, qty=Decimal(qty), unit="piece") for pid, qty in wanted])
+    decision = build_engine(db).decide(intent, _context(db, retailer_id))
+    prices = {item.product_id: item.net_unit_price for item in decision.items}
+    order, added, skipped = place_order(db, retailer_id, wanted, trace_id=uuid.UUID(decision.trace_id),
+                                        prices=prices)
     if order is None:
-        db.rollback()
+        db.commit()   # keep the decision trace: it records why nothing could be ordered
         raise HTTPException(409, "None of these items can be ordered right now: "
                                  + ", ".join(f"{s['name']} ({s['reason']})" for s in skipped) + ".")
     db.commit()

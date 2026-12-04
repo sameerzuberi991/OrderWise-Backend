@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.engine.ports import PKT
 from app.engine.pricing import offer_beneficiaries, price_basket, price_line
 from app.engine.rules import LineSkip
 from app.engine.types import EngineFacts, LineInput, OfferFacts, PricedLine, PricingContext, SkippedLine
@@ -244,3 +245,20 @@ def test_offer_facts_reject_impossible_offers(overrides):
 
 def test_offer_facts_allow_a_flat_discount_over_100_rupees():
     assert isinstance(offer(discount_type="flat", discount_value=D("120")), OfferFacts)
+
+
+def test_a_product_past_its_due_date_is_never_priced():
+    today = NOW.astimezone(PKT).date()
+    line, fired = price_line(product(expiry_date=today - timedelta(days=1)), 5, [offer()], ctx())
+    assert line == SkippedLine(14, 5, LineSkip.EXPIRED) and fired == ["skip:14:expired"]
+
+
+def test_a_product_due_today_is_still_sold():
+    today = NOW.astimezone(PKT).date()
+    line, _ = price_line(product(expiry_date=today), 5, [], ctx())
+    assert isinstance(line, PricedLine)
+
+
+def test_an_offer_is_never_listed_for_an_expired_product():
+    expired = product(expiry_date=NOW.astimezone(PKT).date() - timedelta(days=1))
+    assert offer_beneficiaries(offer(), [expired], ctx()) == ()

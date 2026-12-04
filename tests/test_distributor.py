@@ -108,6 +108,16 @@ def test_payment_is_a_khata_credit_and_lowers_the_balance(client, db, distributo
     assert client.post(f"/retailers/{me['id']}/payments", headers=retailer_auth, json={"amount": 5}).status_code == 403
 
 
+def test_retailer_list_carries_each_khata_balance(client, distributor_auth, retailer_auth):
+    me = client.get("/retailers/me", headers=retailer_auth).json()
+    mine = client.get("/me/khata", headers=retailer_auth).json()["balance"]
+    listed = {r["id"]: r for r in client.get("/retailers", headers=distributor_auth).json()}
+    assert listed[me["id"]]["balance"] == mine
+    client.post(f"/retailers/{me['id']}/payments", headers=distributor_auth, json={"amount": 250})
+    listed = {r["id"]: r for r in client.get("/retailers", headers=distributor_auth).json()}
+    assert listed[me["id"]]["balance"] == mine - 250
+
+
 def test_pack_size_can_be_set_and_cleared(client, db, distributor_auth):
     from sqlalchemy import select
 

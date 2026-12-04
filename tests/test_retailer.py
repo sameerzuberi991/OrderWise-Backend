@@ -109,3 +109,26 @@ def test_khata_since_limits_lines_not_balance(client, retailer_auth):
     recent = client.get("/me/khata?since=2999-01-01", headers=retailer_auth).json()
     assert recent["entries"] == [] and recent["balance"] == full["balance"]
     assert client.get("/me/khata?since=not-a-date", headers=retailer_auth).status_code == 422
+
+
+def test_web_orders_are_priced_by_the_engine_with_offers_and_a_trace(client, db, retailer_auth):
+    """G7: a web order stores the engine's net price, the same price the chat would quote."""
+    ketchup = db.scalar(select(m.Product).where(m.Product.sku == "NF-KET-800"))   # seeded: 5% off at 6 or more
+    res = client.post("/me/orders", headers=retailer_auth, json={"items": [{"product_id": ketchup.id, "quantity": 7}]})
+    assert res.status_code == 201, res.text
+    [line] = res.json()["order"]["items"]
+    assert (line["unit_price"], line["line_total"]) == (522.5, 3657.5)
+    assert res.json()["added"][0]["unit_price"] == 522.5
+    order = db.get(m.Order, res.json()["order"]["id"])
+    assert order.trace_id is not None and order.items[0].unit_price == Decimal("522.50")
+
+
+def test_expired_products_cannot_be_ordered(client, db, retailer_auth):
+    syrup = db.scalar(select(m.Product).where(m.Product.sku == "GT-SYR-800"))   # seeded already expired
+    soap = db.scalar(select(m.Product).where(m.Product.sku == "GT-SOP-130"))
+    blocked = client.post("/me/orders", headers=retailer_auth, json={"items": [{"product_id": syrup.id, "quantity": 2}]})
+    assert blocked.status_code == 409 and "Rose Syrup 800ml (expired)" in blocked.json()["detail"]
+    mixed = client.post("/me/orders", headers=retailer_auth, json={
+        "items": [{"product_id": syrup.id, "quantity": 2}, {"product_id": soap.id, "quantity": 2}]}).json()
+    assert [a["product_id"] for a in mixed["added"]] == [soap.id]
+    assert mixed["skipped"] == [{"product_id": syrup.id, "name": syrup.name, "reason": "expired"}]

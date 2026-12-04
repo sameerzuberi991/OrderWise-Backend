@@ -46,7 +46,8 @@ PRODUCTS = [
     ("Head & Shoulders 185ml", "HS-SHP-185", "personal care", 690, 75, None),
 ]
 
-# sku -> what a shopkeeper might actually type
+# sku -> what a shopkeeper might actually type. Generic words ("oil", "detergent")
+# matter too: a word that matches nothing well enough is answered "we don't have it".
 ALIASES = {
     "NF-BIR-39": ["biryani masala", "biryani ka masala"],
     "NF-TIK-39": ["tikka masala"],
@@ -61,13 +62,13 @@ ALIASES = {
     "GT-SYR-800": ["sharbat", "lal sharbat", "rose sharbat"],
     "NS-MPK-1L": ["milkpak", "doodh", "dabba doodh"],
     "OL-MLK-1L": ["olpers", "olpers doodh"],
-    "DL-OIL-1L": ["dalda", "tail", "ghee tail"],
-    "SF-OIL-5L": ["sufi", "sufi tail", "5 litre tail"],
+    "DL-OIL-1L": ["dalda", "tail", "tel", "ghee tail", "oil", "cooking oil"],
+    "SF-OIL-5L": ["sufi", "sufi tail", "5 litre tail", "oil", "cooking oil"],
     "RF-CF-300": ["corn flour", "makai ka atta"],
     "GT-BIS-FP": ["biskut", "biscuit", "anday wale biscuit"],
     "PF-SPR-6": ["sooper", "sooper biskut"],
     "LY-CLS-FP": ["lays", "chips"],
-    "SE-DTG-1KG": ["surf", "sarf", "kapre dhone ka powder"],
+    "SE-DTG-1KG": ["surf", "sarf", "kapre dhone ka powder", "washing powder", "detergent"],
     "GT-SOP-130": ["sabun", "saban", "soap"],
     "LB-SOP-115": ["lifebuoy", "laal sabun"],
     "CG-TP-100": ["colgate", "manjan", "toothpaste"],

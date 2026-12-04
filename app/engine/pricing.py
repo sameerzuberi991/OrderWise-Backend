@@ -15,15 +15,22 @@ Policies (agreed 29-30 Nov 2026):
 - Flat offers are rupees off per piece.
 - A product with no floor, or a floor above its list price, gets no offer at all.
 - A quantity above stock is capped at stock, as order placement does.
+- A product past its due date is never priced (decided 4 Dec 2026).
 """
 from collections.abc import Sequence
 from decimal import Decimal
 
 from app.engine import rules
 from app.engine.money import ZERO, percent_of, to_money
+from app.engine.ports import PKT
 from app.engine.rules import LineSkip, OfferSkip, Pick
 from app.engine.types import (BasketPricing, EngineFacts, LineInput, NearMiss, OfferApplication, OfferFacts,
                               PricedLine, PricingContext, ProductFacts, SkippedLine)
+
+
+def is_expired(product: ProductFacts, ctx: PricingContext) -> bool:
+    """Past its due date on today's date in Pakistan: never quoted, offered or suggested."""
+    return product.expiry_date is not None and product.expiry_date < ctx.now.astimezone(PKT).date()
 
 
 def offer_targets(offer: OfferFacts, product: ProductFacts) -> bool:
@@ -105,6 +112,8 @@ def price_line(product: ProductFacts, qty: int, offers: Sequence[OfferFacts], ct
     """Price one product. Returns the line (or why it was skipped) and the rules fired."""
     if not product.active:
         return SkippedLine(product.id, qty, LineSkip.INACTIVE), [rules.line_skipped(product.id, LineSkip.INACTIVE)]
+    if is_expired(product, ctx):
+        return SkippedLine(product.id, qty, LineSkip.EXPIRED), [rules.line_skipped(product.id, LineSkip.EXPIRED)]
     if product.stock <= 0:
         return (SkippedLine(product.id, qty, LineSkip.OUT_OF_STOCK),
                 [rules.line_skipped(product.id, LineSkip.OUT_OF_STOCK)])

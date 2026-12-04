@@ -28,6 +28,7 @@ class ProductFacts:
     floor: Decimal | None      # never sell below; None = no offer may apply
     stock: int
     active: bool
+    expiry_date: date | None = None  # due date; past it the product is never sold
 
 
 @dataclass(frozen=True, slots=True)

@@ -11,7 +11,7 @@ import fakeredis
 import numpy as np
 import pytest
 
-from app.messaging import embeddings, ingest, llm, sender, session
+from app.messaging import embeddings, ingest, llm, sender, service, session
 
 
 class SpellingModel:
@@ -28,9 +28,16 @@ class SpellingModel:
         return vectors
 
 
+# SpellingModel scores sit on their own scale (the shared "query: " prefix lifts them
+# all): words we don't sell score about 0.59-0.72 against the catalogue, partial
+# names like "masala" about 0.80.
+SPELLING_NOT_STOCKED_BELOW = 0.75
+
+
 @pytest.fixture(autouse=True)
 def no_model_download(monkeypatch):
     monkeypatch.setattr(embeddings, "get_model", SpellingModel)
+    monkeypatch.setattr(service, "NOT_STOCKED_BELOW", SPELLING_NOT_STOCKED_BELOW)
 
 
 @pytest.fixture(autouse=True)

@@ -22,7 +22,7 @@ from app.contracts import (AppliedOffer, Decision, DecisionAction, DecisionItem,
 from app.engine import rules
 from app.engine.explain import reminder_message
 from app.engine.ports import PKT, Clock, EngineStore, Explainer, TraceSink, utc_now
-from app.engine.pricing import offer_beneficiaries, price_basket
+from app.engine.pricing import is_expired, offer_beneficiaries, price_basket
 from app.engine.reorder import (LAPSED_AFTER_GAPS, MIN_PURCHASES, REMIND_DAYS_BEFORE, due_for_reminder,
                                 predict_reorder, purchases_by_day)
 from app.engine.types import (BasketPricing, EngineFacts, LineInput, OfferListing, OrderLine, PricingContext,
@@ -171,11 +171,12 @@ class Engine:
         if not predictions:
             return []
         facts = self._store.pricing_facts([p.product_id for p in predictions], retailer.segment, now)
+        ctx = PricingContext(segment=retailer.segment, now=now)
 
         suggestions: list[Suggestion] = []
         for prediction in predictions:
             product = facts.products.get(prediction.product_id)
-            if product is None or not product.active or product.stock <= 0:
+            if product is None or not product.active or product.stock <= 0 or is_expired(product, ctx):
                 continue  # never suggest what cannot be ordered
             trace_id = uuid.uuid5(SUGGESTION_NAMESPACE, f"{retailer.retailer_id}:{product.id}:"
                                                         f"{prediction.next_due_on.isoformat()}")
