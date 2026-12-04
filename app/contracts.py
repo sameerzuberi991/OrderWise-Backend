@@ -1,7 +1,7 @@
 """The shared formats the three modules exchange. Agreed as a team: change them
 together, and mirror any change in OrderWise-Frontend/src/types.ts.
 
-    WhatsApp/NLU (Unaiza) --Intent--> engine (Faizan) --Decision--> reply / dashboards
+    Chat/NLU (Unaiza) --Intent--> engine (Faizan) --Decision--> reply / dashboards
     engine + reconciliation (Sameer) --DecisionTrace--> decision_traces table
 """
 from datetime import datetime
@@ -125,15 +125,10 @@ class DecisionTrace(BaseModel):
 
 
 # ---------------------------------------------------------------- send_message (Unaiza -> Faizan)
-class Template(BaseModel):
-    """A pre-approved WhatsApp template; needed outside the 24-hour reply window."""
-    name: str
-    language: str = "en"
-    params: list[str] = Field(default_factory=list)
-
-
 class SendResult(BaseModel):
+    """What send_message(user_id, text) did: the message is stored in the retailer's
+    in-app chat (message_id is its messages.id) and pushed to any open app."""
     ok: bool
-    provider: str  # fake | meta
+    provider: str  # app
     message_id: Optional[str] = None
     error: Optional[str] = None

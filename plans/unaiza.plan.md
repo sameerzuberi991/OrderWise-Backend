@@ -1,7 +1,8 @@
 # Unaiza — backend plan
 
-**Role:** WhatsApp / NLU Lead (proposal §9, Table 2)
-**You own:** the WhatsApp Business Cloud API integration, the webhook layer,
+**Role:** WhatsApp / NLU Lead (proposal §9, Table 2); since 1 Dec 2026 the channel is
+the OrderWise app's own chat, not WhatsApp (plan of 1 Dec; `docs/shared-decisions.md`).
+**You own:** the in-app chat channel (was the WhatsApp Business Cloud API integration), the message-ingestion layer,
 code-switched (Urdu / English / Roman Urdu) intent extraction, product resolution,
 and the multi-turn dialogue (including negotiation dialogue).
 **Frontend counterpart:** [`unaiza.plan.md`](https://github.com/sameerzuberi991/OrderWise-Frontend/blob/main/plans/unaiza.plan.md) in `OrderWise-Frontend`.
@@ -29,6 +30,35 @@ Already in the code: the `confirm` / `cancel` intent types, `products.pack_size`
 - **NLU test set:** about 150 labelled messages; agree the accuracy target with the supervisor.
 - **Demo part 1 (7 Dec):** a retailer orders on WhatsApp in mixed Urdu/English; rehearse
   on the web simulator as the backup.
+
+---
+
+## Status on 1 Dec 2026 (after the switch to in-app messaging)
+
+The channel changed from WhatsApp to the app's own chat. The WhatsApp version of
+today's work (Meta sender, templates, opt-in and the 24-hour window) is in git as
+commit `92a3268`.
+
+Built and tested: the in-app channel (WebSocket `/messages/ws` with its login in the
+first frame, `GET`/`POST /messages`, the `messages` table, applied to Supabase,
+dedupe, live push over Redis pub/sub), and everything below it unchanged: Redis
+session, Celery, intents (Groq, rules fallback, Claude optional), products and
+units, quotes, "haan" / "nahi", reminders through `send_proactive`, the 164-message
+NLU test set and its results, the Docker deployment files, and the demo-part-1
+runbook with a rehearsal test. The web app has a retailer **Chat** tab; the
+distributor's simulator runs the same agent.
+
+Still needs you (it can't be done from the code):
+1. Real Redis for the live push: `docker compose up -d redis`, or a managed one
+   (`docs/messaging-setup.md` §2). The fakeredis stand-in doesn't carry pub/sub.
+2. G9: confirm `push_opt_in_at` (and push notifications) with Faizan and the supervisor.
+3. G8: agree what `orders.source` should say for chat orders (still `whatsapp`) with Sameer.
+4. Start the EC2 server, or a tunnel until it exists (§3, §4).
+5. Share the Groq and Claude keys with spend limits, with Faizan (§6).
+6. Agree the NLU accuracy target with the supervisor (`docs/nlu-evaluation.md`).
+7. The FYP-I submission documents still describe WhatsApp: agree the channel change
+   with the supervisor, then update them.
+8. Rehearse demo part 1 (`docs/demo-part1.md`).
 
 ---
 
@@ -70,9 +100,10 @@ interfaces are stable.
 - [ ] Literature review: code-switched NLU, WhatsApp Business API (Sep)
 - [ ] **Start Meta Business verification and the WhatsApp Business Cloud API setup
       now.** Approval and message-template review take weeks and block Phase 1.
+      *(Steps: `docs/messaging-setup.md` §1.)*
 - [ ] Write the **WhatsApp agent + NLU** sections of the SRS/SDS
-- [ ] Define the `Intent` schema with Faizan (see *Interfaces*)
-- [ ] *Suggested owner (unassigned in the proposal, confirm as a team):* **FastAPI
+- [x] Define the `Intent` schema with Faizan (see *Interfaces*)
+- [x] *Suggested owner (unassigned in the proposal, confirm as a team):* **FastAPI
       project skeleton.** Includes app layout, config, Postgres connection, and a
       port of the webhook handshake, signature checks and inbound-payload
       normalization from `routes/webhook.js`. You're the first consumer of it.
@@ -83,31 +114,35 @@ the `Intent` schema is agreed.
 ## Phase 1 — WhatsApp Business API integration (Oct – Nov 2026)
 
 - [ ] Send and receive on the Meta Cloud API with the approved business number
-- [ ] Webhook security: verify `X-Hub-Signature-256` on every POST
+      *(Code built 1 Dec; live once `WHATSAPP_TOKEN` and the webhook are set.)*
+- [x] Webhook security: verify `X-Hub-Signature-256` on every POST
 - [ ] **Message templates.** Get templates approved for reorder reminders and offers.
       WhatsApp only allows free-form messages within 24 hours of the retailer's last
       message, so Faizan's proactive reminders *need* templates.
-- [ ] Move session state from memory to **Redis**
-- [ ] Respond fast, process async: acknowledge the webhook immediately and handle
+      *(Written in `app/whatsapp/templates.py`; submit with `scripts/meta_templates.py`.)*
+- [x] Move session state from memory to **Redis**
+- [x] Respond fast, process async: acknowledge the webhook immediately and handle
       the message on **Celery** (NFR: webhook bursts)
-- [ ] Handle status callbacks (delivered/read) and ignore echoes of your own messages
-- [ ] Port the existing numbered-menu flow to Python as the **fallback path**
-- [ ] Port the existing tests to pytest
+- [x] Handle status callbacks (delivered/read) and ignore echoes of your own messages
+- [x] Port the existing numbered-menu flow to Python as the **fallback path**
+- [x] Port the existing tests to pytest
 
 ## Phase 2 — Code-switched intent extraction + FYP-I (Dec 2026)
 
-- [ ] Claude with structured JSON output: message → `Intent`
+- [x] Claude with structured JSON output: message → `Intent`
+      *(Groq first since 30 Nov; Claude in front with `LLM_PROVIDERS=claude,groq`.)*
       (`order | reorder | price_query | negotiate | khata_query | greeting | other`,
       plus line items and the detected language/script)
-- [ ] **Product resolution with pgvector.** Embed product names and aliases
+- [x] **Product resolution with pgvector.** Embed product names and aliases
       (Roman Urdu spellings, brand shorthand) and resolve free text to SKUs.
-- [ ] Units and shorthand: "2 dozen", "1 peti", "carton", "adha", Urdu numerals
-- [ ] Build a **labelled test set** of realistic messages (Urdu script, Roman Urdu,
+- [x] Units and shorthand: "2 dozen", "1 peti", "carton", "adha", Urdu numerals
+- [x] Build a **labelled test set** of realistic messages (Urdu script, Roman Urdu,
       English, mixed) and track intent and item accuracy
-- [ ] Groq fallback when the Claude budget or availability is a problem
-- [ ] Integrate with Faizan's engine: intent in, then render the engine's decision
+- [x] Groq fallback when the Claude budget or availability is a problem
+- [x] Integrate with Faizan's engine: intent in, then render the engine's decision
       and explanation as the reply
 - [ ] FYP-I demo: a retailer places an order over WhatsApp in code-switched language
+      *(Runbook `docs/demo-part1.md`; rehearsed in `tests/whatsapp/test_demo_part1.py`.)*
 
 **FYP-I deliverable:** a working WhatsApp agent that turns code-switched messages
 into structured orders through the WhatsApp Business API.
@@ -150,3 +185,5 @@ into structured orders through the WhatsApp Business API.
 
 *Suggested owner (unassigned in the proposal):* **deployment of the public webhook
 endpoint** (AWS ECS/EC2 + Docker). You need a stable public URL for Meta first.
+*(Confirmed yours. `Dockerfile`, `docker-compose.yml` profiles `app` and `https`,
+`deploy/Caddyfile`; steps in `docs/messaging-setup.md` §5.)*

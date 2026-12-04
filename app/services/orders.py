@@ -56,7 +56,7 @@ def fulfil(db: Session, order: Order) -> None:
 def place_order(db: Session, retailer_id: int, wanted: list[tuple[int, int]], *, source: str = "web",
                 trace_id: uuid.UUID | None = None) -> tuple[Order | None, list[dict], list[dict]]:
     """Create a pending order from (product_id, quantity) pairs, capped at what is in stock.
-    `source` is whatsapp or web; `trace_id` is the engine decision that priced it, if any.
+    `source` is whatsapp (the chat, still so named; G8) or web; `trace_id` is the engine decision that priced it, if any.
     Returns (order or None, added lines, skipped lines). The caller commits."""
     merged: dict[int, int] = {}
     for pid, qty in wanted:  # the same product twice becomes one line

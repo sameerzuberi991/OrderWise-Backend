@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "orderwise-backend"
 version = "0.2.0"
-description = "OrderWise API and WhatsApp agent (FastAPI)"
+description = "OrderWise API and chat ordering agent (FastAPI)"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115",
@@ -20,10 +20,14 @@ dependencies = [
   "pillow>=10.4",
   "numpy>=1.26",
   "pytesseract>=0.3.10",
+  "groq>=1.0",
+  "anthropic>=2.0",      # optional Claude intent model (LLM_PROVIDERS=claude,groq)
+  "sentence-transformers>=3.0",
+  "pgvector>=0.3",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8", "httpx>=0.27", "fakeredis>=2.23"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

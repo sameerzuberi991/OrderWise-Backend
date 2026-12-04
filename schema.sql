@@ -64,12 +64,14 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 
 -- Other names a retailer might type for a product (Roman Urdu, shorthand).
--- The embedding column is added by the NLU work once the embedding model is chosen.
 create table if not exists product_aliases (
   id         bigint generated always as identity primary key,
   product_id bigint not null references products(id) on delete cascade,
   alias      text not null
 );
+-- The alias's meaning as a vector, for matching what retailers type (decision G10).
+-- 384 = intfloat/multilingual-e5-small. Filled by refresh_aliases, not by hand.
+alter table product_aliases add column if not exists embedding extensions.vector(384);
 
 -- ---- login and roles -------------------------------------------------
 -- retailers.phone is the identity: the WhatsApp number and the web login match on it.
@@ -220,6 +222,21 @@ create table if not exists reminders (
 );
 create index if not exists idx_reminders_remind_on on reminders (remind_on, status);
 
+-- ---- in-app messaging (Unaiza, 1 Dec 2026) -----------------------------
+-- The retailer's chat with the ordering agent, both directions. Replaces the
+-- WhatsApp channel: the identity is the app login (users.id), not a phone number.
+create table if not exists messages (
+  id          bigint generated always as identity primary key,
+  user_id     bigint not null references users(id) on delete cascade,
+  retailer_id bigint references retailers(id) on delete cascade,
+  direction   text not null check (direction in ('in', 'out')),  -- in = from the retailer
+  body        text not null,
+  client_id   text,                          -- the app's id for a message it sent; a retry is stored once
+  created_at  timestamptz not null default now(),
+  unique (user_id, client_id)
+);
+create index if not exists idx_messages_user on messages (user_id, id desc);
+
 -- ---- lock the tables to the server -------------------------------------
 -- Supabase exposes the public schema through its web API. Row level security
 -- with no policies means only the server (service key, or the direct Postgres
@@ -237,5 +254,6 @@ alter table invoices               enable row level security;
 alter table invoice_lines          enable row level security;
 alter table reconciliation_results enable row level security;
 alter table reminders              enable row level security;
+alter table messages               enable row level security;
 -- Make the view obey the caller's permissions, not its owner's.
 alter view khata_balances set (security_invoker = true);

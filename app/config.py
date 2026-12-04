@@ -30,12 +30,15 @@ class Settings(BaseSettings):
     # --- LLM (intent extraction, explanations) ---
     anthropic_api_key: str = ""
     claude_model: str = "claude-opus-5-5"
-
-    # --- WhatsApp Business Cloud API (Meta) ---
-    whatsapp_token: str = ""
-    whatsapp_phone_number_id: str = ""
-    whatsapp_verify_token: str = "orderwise-verify"
-    whatsapp_app_secret: str = ""  # for X-Hub-Signature-256
+    # Messaging agent (Unaiza): the models tried in order for intents and short replies,
+    # then the numbered menu. "groq" today (decided 30 Nov 2026); "claude,groq" puts Claude first.
+    llm_providers: str = "groq"
+    claude_nlu_model: str = "claude-haiku-5-5"  # small and fast: the messaging agent's Claude model
+    claude_timeout_seconds: float = 5.0
+    groq_api_key: str = ""               # intent extraction (Unaiza); blank = numbered menu only
+    groq_model: str = "openai/gpt-oss-20b"
+    groq_reasoning_effort: str = "low"   # for reasoning models; blank = don't send it
+    groq_timeout_seconds: float = 5.0    # then the numbered menu takes over
 
     # --- invoice photos (reconciliation) ---
     upload_dir: str = "uploads"
@@ -53,6 +56,10 @@ class Settings(BaseSettings):
     def _blank_secret_means_dev_default(cls, value: str) -> str:
         # `JWT_SECRET=` left empty in .env must never mean "sign tokens with an empty key".
         return value.strip() or DEV_JWT_SECRET
+
+    @property
+    def llm_provider_list(self) -> list[str]:
+        return [p.strip().lower() for p in self.llm_providers.split(",") if p.strip()]
 
     @property
     def cors_origin_list(self) -> list[str]:

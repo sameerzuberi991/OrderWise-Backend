@@ -11,7 +11,7 @@ from app.config import get_settings
 
 settings = get_settings()
 
-celery_app = Celery("orderwise", broker=settings.redis_url, backend=settings.redis_url, include=["app.tasks"])
+celery_app = Celery("orderwise", broker=settings.redis_url, backend=settings.redis_url, include=["app.tasks", "app.tasks.messaging_tasks"])
 celery_app.conf.update(
     task_always_eager=settings.celery_eager,
     task_eager_propagates=True,

@@ -1,12 +1,12 @@
 # OrderWise — backend
 
-API and WhatsApp agent for OrderWise (FYP, FAST-NUCES Karachi, 2026–27). The
+API and chat ordering agent for OrderWise (FYP, FAST-NUCES Karachi, 2026–27). The
 web dashboards live in [`OrderWise-Frontend`](https://github.com/sameerzuberi991/OrderWise-Frontend).
 
-> **Status:** moving from the Node + Express prototype to **FastAPI (Python)**.
-> The FastAPI app lives in `app/` and holds the shared foundation (settings,
-> database, login and roles, the shared formats). The prototype in the repo root
-> now only serves the WhatsApp order bot, until it is ported to FastAPI.
+> **Status:** the backend is **FastAPI (Python)** in `app/`, including the ordering
+> agent. Since 1 Dec 2026 retailers order in the OrderWise app's own chat (a WebSocket),
+> not WhatsApp. The Node prototype in the repo root is only the old WhatsApp menu bot,
+> kept until the team deletes it; nothing in the web app uses it any more.
 
 ## Team plans
 
@@ -75,16 +75,20 @@ and safe to re-run, and it also switches on pgvector.
 
 | Where | What |
 |---|---|
-| `app/contracts.py` | The shared formats: `Intent`, `Decision`, `DecisionTrace`, `Template`. Mirrored in the frontend's `src/types.ts`. |
+| `app/contracts.py` | The shared formats: `Intent`, `Decision`, `DecisionTrace`, `SendResult`. Mirrored in the frontend's `src/types.ts`. |
 | `app/engine/` | `decide(intent, retailer, db)`. **Stand-in for now**: list prices from the database, no offers (Faizan replaces it). |
-| `app/whatsapp/` | `send_message(phone, text or template)`. **Fake for now** (Unaiza replaces it). |
-| `app/identity.py` | Phone number to retailer, one rule for WhatsApp and the web app. |
+| `app/messaging/`, `app/routers/messages.py` | The chat agent (Unaiza): `GET`/`POST /messages` and the `/messages/ws` WebSocket, intents, products, quotes, `send_message(user_id, text)` into the retailer's chat, and `outreach.send_proactive` for reminders and offers. Setup: `docs/messaging-setup.md`. |
+| `app/identity.py` | Phone number to retailer, one rule for every login. |
 | `app/deps.py` | Login and role checks: `get_current_user`, `require_role`, `current_retailer_id`. |
 | `app/traces.py` | `record_trace` / `get_trace` for the `decision_traces` table. |
 | `app/models.py` | ORM models for every table in `schema.sql`. |
-| `app/celery_app.py`, `app/tasks.py` | Background jobs. `CELERY_EAGER=true` runs them inline without Redis. |
+| `app/celery_app.py`, `app/tasks/` | Background jobs. `CELERY_EAGER=true` runs them inline without Redis. |
 | `docs/shared-decisions.md` | Every decision the team agreed (all confirmed 29 Nov 2026), with its status and owner. |
 | `docs/architecture-map.md` | How the modules fit together: hand-offs, data model, flows, endpoints, jobs. |
+| `docs/messaging-setup.md` | How a chat message travels, Redis and the worker, a tunnel, the EC2 deployment, API keys. |
+| `docs/demo-part1.md`, `docs/nlu-evaluation.md` | The 7 Dec chat-ordering demo script; the NLU test set and its results. |
+| `scripts/` | `nlu_eval.py` (accuracy on `nlu_testset.jsonl`). |
+| `Dockerfile`, `docker-compose.yml`, `deploy/` | One image for the API and the worker; `--profile app` runs them, `--profile https` adds Caddy. |
 
 Endpoints (full list and shapes at `/docs`):
 
@@ -105,13 +109,15 @@ demo retailer is your `DEMO_PHONE`, and the PIN for all of them is the `SEED_PIN
 you set in `.env`.
 
 **Redis and Celery:** `docker compose up -d redis`, set `CELERY_EAGER=false`, then
-`celery -A app.celery_app worker --loglevel=info`.
+`celery -A app.celery_app worker --loglevel=info` (add `--pool=solo` on Windows).
 
 ## Node prototype: the WhatsApp order bot only
 
-Everything else has moved to FastAPI. What remains here (`index.js`, `app.js`,
-`db.js`, `routes/webhook.js`, `services/`, `test/`) is the WhatsApp bot, kept
-until it is ported to FastAPI; then this whole section and those files go.
+Everything has moved to FastAPI, the WhatsApp agent included. What remains here
+(`index.js`, `app.js`, `db.js`, `routes/webhook.js`, `services/`, `test/`) is the
+old menu bot. The web simulator no longer calls it, and its Meta sender pins Graph
+API v20.0, which Meta removed on 24 Sep 2026. Delete this section and those files
+once the team agrees.
 Demo data comes from `python -m app.seed`.
 
 ```bash

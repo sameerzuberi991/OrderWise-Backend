@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from sqlalchemy import (JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, UniqueConstraint,
                         Text, Uuid, func)
+from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -16,6 +17,7 @@ PK = BigInteger().with_variant(Integer, "sqlite")
 Json = JSON().with_variant(JSONB, "postgresql")
 Money = Numeric(12, 2)
 Timestamp = DateTime(timezone=True)
+EMBEDDING_DIM = 384  # intfloat/multilingual-e5-small (decision G10); changing the model changes this
 
 
 # ---------------------------------------------------------------- core (from the prototype)
@@ -50,6 +52,8 @@ class ProductAlias(Base):
     id: Mapped[int] = mapped_column(PK, primary_key=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
     alias: Mapped[str] = mapped_column(Text)
+    # Meaning of the alias as a vector (G10). NULL until refresh_aliases embeds it.
+    embedding: Mapped[Optional[Any]] = mapped_column(Vector(EMBEDDING_DIM), nullable=True)
 
 
 class Order(Base):
@@ -196,4 +200,18 @@ class ReconciliationResult(Base):
     actual: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     explanation: Mapped[str] = mapped_column(Text, default="")
     trace_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("decision_traces.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
+# ---------------------------------------------------------------- in-app messaging (Unaiza)
+class Message(Base):
+    """One chat message between a retailer's app login and the ordering agent."""
+    __tablename__ = "messages"
+    __table_args__ = (UniqueConstraint("user_id", "client_id"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    retailer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("retailers.id", ondelete="CASCADE"))
+    direction: Mapped[str] = mapped_column(Text)  # in = from the retailer, out = from the agent
+    body: Mapped[str] = mapped_column(Text)
+    client_id: Mapped[Optional[str]] = mapped_column(Text)  # the app's id for a message it sent; unique per login
     created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())

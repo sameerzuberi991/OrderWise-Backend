@@ -1,7 +1,7 @@
 """Core engine (Faizan). `decide` is the one entry point the other modules call.
 
 FAKE FOR NOW: it prices items at today's list price from the database and applies
-no offers, in the agreed shape, so the WhatsApp agent and the dashboards can be
+no offers, in the agreed shape, so the chat agent and the dashboards can be
 built before the real engine exists. Replace the body, keep the signature:
 decide(intent, retailer, db) (decision G1). FYP-I offers are per line only (G5).
 """
