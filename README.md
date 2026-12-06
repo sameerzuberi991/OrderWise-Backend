@@ -95,8 +95,11 @@ Endpoints (full list and shapes at `/docs`):
 
 | Who | Endpoints |
 |---|---|
-| Anyone | `POST /auth/login` (phone + PIN), `GET /auth/me`, `GET /health` |
+| Anyone | `POST /auth/login` (phone + password, or the PIN of a seeded login), `GET /auth/me`, `GET /health` |
+| Sign-up | `POST /auth/signup` (role, name, email, phone, password; distributors also `signup_code`) emails a 6-digit code, `POST /auth/signup/verify` creates the account and logs it in, `POST /auth/signup/resend` (once a minute). Setup: `DISTRIBUTOR_SIGNUP_CODE` and `SMTP_*` in `.env.example`. |
 | Retailer | `GET /me/orders`, `POST /me/orders` (new order), `POST /me/orders/{id}/reorder` (one tap), `GET /me/khata?since=` (balance + statement), `GET /me/offers`, `GET /me/reorder-suggestions`, `GET /retailers/me` |
+| Retailer: chat | `GET /messages/distributors?q=` (find a distributor by name or number), `GET /messages/distributors/{id}`, `GET /messages/conversations` (one chat per distributor, latest first), `GET /messages?distributor_id=` (history), `POST /messages` (`id`, `text`, `distributor_id`), `WS /messages/ws`. The agent answers each chat for that distributor; no `distributor_id` = the first (house) distributor. |
+| Distributor: chats | With shops: `GET /messages/inbox` (your chats, latest first), `GET /messages/inbox/{retailer_id}`, `POST /messages/inbox/{retailer_id}` (`id`, `text`: write in the chat yourself; the agent keeps answering the shop), `GET /messages/retailers?q=` and `/messages/retailers/{id}` (find a shop with an app login). With other distributors: `GET /messages/distributors?q=`, `GET /messages/peers`, `GET`/`POST /messages/peers/{id}`, `POST /messages/peers/{id}/read` (read receipts). `WS /messages/ws` pushes all of it live (`message`, `direct`, `read` frames). |
 | Retailer: invoices | `POST /me/invoices` (photo, read by OCR in the background), `POST /me/invoices/manual`, `GET /me/invoices`, `GET /me/invoices/{id}`, `POST /me/invoices/{id}/reconcile` (match another order), `POST /me/invoices/{id}/retry` |
 | Distributor | `GET /orders?status=`, `GET /retailers` (every shop with its khata balance), `POST /retailers/{id}/payments` (khata credit), `GET /orders/products`, `POST /orders/{id}/fulfill` (takes stock, charges the khata), `/inventory` (list, add, edit, restock, remove, remove expired), `GET /analytics/summary`, `/analytics/orders-per-day`, `/analytics/top-products`, `GET /traces`, `GET /traces/{id}`, `POST /dev/decide`, `POST /dev/run-reminders`, `POST /dev/simulate` (not in production) |
 

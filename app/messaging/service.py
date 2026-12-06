@@ -21,8 +21,9 @@ from app.messaging import embeddings, llm, prompts, replies, repository, session
 from app.messaging.menu import LATIN, URDU_SCRIPT, ascii_digits, bare_number, menu_parse
 from app.messaging.replies import NOT_REGISTERED, ask_text
 from app.messaging.sender import capture, send_message
-from app.messaging.types import (UNITS, Ask, ChatMessage, ConversationState, InboundMessage, PlacedLine, PlacedOrder,
-                                 PriceFact, ProductMatch, ReplyFacts, SimulateDebug, SimulateResult, Stage)
+from app.messaging.types import (UNITS, Ask, ChatMessage, Contact, Conversation, ConversationState, InboundMessage,
+                                 InboxEntry, MarkedMessage, PeerChat, PeerMessage, PlacedLine, PlacedOrder, PriceFact,
+                                 ProductMatch, ReplyFacts, ShopContact, SimulateDebug, SimulateResult, Stage)
 
 log = logging.getLogger("orderwise.messaging")
 
@@ -40,6 +41,9 @@ MATCH_MARGIN = 0.03
 # score 0.81-0.89 against it, names and aliases of what we sell 0.90-1.00.
 NOT_STOCKED_BELOW = 0.88
 
+# A message this short that names a product, and nothing Groq or the rules could read, asks its price.
+PRODUCT_NAME_WORDS = 6
+
 # A model-written reply longer than this is not sent; chat replies here are 2-3 sentences.
 MAX_REPLY_CHARS = 600
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
@@ -50,12 +54,17 @@ def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
     message, match its products and answer it (F1 steps 3-10). Returns the settled
     Intent it answered (products matched, quantities in pieces), or None when it
     replied without one: a login that is not linked to a shop, or a line that needs
-    one question answered first (awaiting_clarify)."""
+    one question answered first (awaiting_clarify).
+
+    Each chat (one per distributor the shop picked) has its own conversation, and the
+    replies go into the chat the message came from."""
     retailer = repository.retailer_for_user(db, msg.user_id)
+    to = msg.distributor_id
     if retailer is None:
-        send_message(msg.user_id, NOT_REGISTERED, db=db)
+        send_message(msg.user_id, NOT_REGISTERED, db=db, distributor_id=to)
         return None
-    state = session.load_session(msg.user_id)
+    scope = repository.chat_scope(db, to)
+    state = session.load_session(msg.user_id, scope)
     if state.last_inbound_at is None or msg.ts > state.last_inbound_at:
         state.last_inbound_at = msg.ts
     if state.stage is Stage.awaiting_clarify:
@@ -66,6 +75,8 @@ def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
         intent = understand(msg.text, state)
         if state.stage is Stage.menu:
             state.stage = Stage.idle  # the *1* on the menu counts for one message only
+    intent = _product_named(db, intent, msg.text)
+    state.offered = None   # a price answer's "haan" counts for the very next message only
     if state.language is None or (intent.type not in (IntentType.confirm, IntentType.cancel)
                                   and _has_letters(msg.text)):
         state.language = intent.language  # "haan", "ok" or a bare "1" doesn't switch the reply language
@@ -74,8 +85,8 @@ def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
         kept, missing = drop_unstocked(db, intent.items)
         if not kept:   # nothing in the message is something we sell
             state.stage = Stage.idle
-            session.save_session(msg.user_id, state)
-            send_message(msg.user_id, replies.not_stocked_text(missing, state.language), db=db)
+            session.save_session(msg.user_id, state, scope)
+            send_message(msg.user_id, replies.not_stocked_text(missing, state.language), db=db, distributor_id=to)
             log.info("message %s from retailer %s: not stocked %s", msg.message_id, retailer.id, missing)
             return None
         intent = intent.model_copy(update={"items": kept})
@@ -87,25 +98,28 @@ def handle_inbound(db: Session, msg: InboundMessage) -> Optional[Intent]:
         except NeedsAnswer as need:
             state.stage, state.pending_intent, state.pending_ask = (
                 Stage.awaiting_clarify, intent.model_copy(update={"items": need.items}), need.ask)
-            session.save_session(msg.user_id, state)
+            session.save_session(msg.user_id, state, scope)
             send_message(msg.user_id, _with_not_stocked(missing, ask_text(need.ask, state.language), state.language),
-                         db=db)
+                         db=db, distributor_id=to)
             log.info("message %s from retailer %s: asked %s about line %d", msg.message_id, retailer.id,
                      need.ask.kind, need.ask.item_index + 1)
             return None
     reply = _respond(db, retailer, state, intent)
-    session.save_session(msg.user_id, state)
+    session.save_session(msg.user_id, state, scope)
     if reply is not None:
         reply = _with_not_stocked(missing, reply, state.language)
-        send_message(msg.user_id, reply, db=db)
+        send_message(msg.user_id, reply, db=db, distributor_id=to)
     log.info("message %s from retailer %s: %s, %s, %d item(s), now %s", msg.message_id, retailer.id,
              intent.type.value, intent.language.value, len(intent.items), state.stage.value)
     return intent
 
 
-def chat_history(db: Session, user_id: int, before: Optional[int] = None, limit: int = 50) -> list[ChatMessage]:
-    """The login's chat, oldest first (GET /messages)."""
-    return repository.messages_for_user(db, user_id, before, limit)
+def chat_history(db: Session, user_id: int, before: Optional[int] = None, limit: int = 50,
+                 distributor_id: Optional[int] = None) -> list[ChatMessage]:
+    """The login's chat with one distributor (the house distributor when none is
+    named), oldest first (GET /messages)."""
+    return repository.messages_for_user(db, user_id, before, limit,
+                                        distributor_id or repository.house_distributor_id(db))
 
 
 def chat_events(user_id: int, on_subscribed=None) -> AsyncIterator[dict]:
@@ -113,20 +127,104 @@ def chat_events(user_id: int, on_subscribed=None) -> AsyncIterator[dict]:
     return session.events(user_id, on_subscribed)
 
 
-def simulate(db: Session, phone: str, text: str) -> SimulateResult:
+# ---------------------------------------------------------------- choosing who to chat with
+def find_distributors(db: Session, query: str, exclude: Optional[int] = None) -> list[Contact]:
+    """Distributors to chat with, by name or number (GET /messages/distributors).
+    A distributor searching (`exclude`) does not find themselves."""
+    return repository.find_distributors(db, query, exclude=exclude)
+
+
+def distributor_contact(db: Session, distributor_id: int) -> Optional[Contact]:
+    return repository.distributor_contact(db, distributor_id)
+
+
+def conversations(db: Session, user_id: int) -> list[Conversation]:
+    """The shop's chats, the latest first (GET /messages/conversations)."""
+    return repository.conversations_for_user(db, user_id)
+
+
+def distributor_inbox(db: Session, distributor_id: int) -> list[InboxEntry]:
+    """The shops chatting with this distributor (GET /messages/inbox)."""
+    return repository.inbox(db, distributor_id)
+
+
+def distributor_thread(db: Session, distributor_id: int, retailer_id: int, before: Optional[int] = None,
+                       limit: int = 50) -> list[ChatMessage]:
+    """One shop's chat with this distributor, oldest first (GET /messages/inbox/{retailer_id})."""
+    return repository.inbox_thread(db, distributor_id, retailer_id, before, limit)
+
+
+def find_shops(db: Session, query: str) -> list[ShopContact]:
+    """Shops a distributor can chat with, by name, area or number (GET /messages/retailers)."""
+    return repository.find_shops(db, query)
+
+
+def shop_contact(db: Session, retailer_id: int) -> Optional[ShopContact]:
+    return repository.shop_contact(db, retailer_id)
+
+
+def peer_chats(db: Session, distributor_id: int) -> list[PeerChat]:
+    """A distributor's chats with other distributors, the latest first (GET /messages/peers)."""
+    return repository.peer_chats(db, distributor_id)
+
+
+def peer_thread(db: Session, distributor_id: int, peer_id: int, before: Optional[int] = None,
+                limit: int = 50) -> list[PeerMessage]:
+    """One chat between two distributors, oldest first."""
+    return repository.peer_thread(db, distributor_id, peer_id, before, limit)
+
+
+def read_peer_chat(db: Session, distributor_id: int, peer_id: int) -> Optional[int]:
+    """The distributor has the chat with `peer_id` open: mark what that peer sent as
+    read and tell the peer, so their ticks turn blue. Returns the newest id marked."""
+    up_to = repository.mark_peer_read(db, distributor_id, peer_id)
+    if up_to is not None:
+        try:
+            session.publish_read(distributor_id, peer_id, up_to)
+        except Exception:   # marked read; the peer sees it on their next load
+            log.warning("read receipt for %s not pushed live", peer_id, exc_info=True)
+    return up_to
+
+
+# ---------------------------------------------------------------- stars and pins
+PINS_PER_CHAT = 3   # as on WhatsApp: pinning a fourth unpins the oldest
+
+
+def marks(db: Session, user_id: int) -> list[MarkedMessage]:
+    """The messages this login starred or pinned, the latest first (GET /messages/marks)."""
+    return repository.marks_for_user(db, user_id)
+
+
+def mark_message(db: Session, user_id: int, kind: str, message_id: int, starred: Optional[bool] = None,
+                 pinned: Optional[bool] = None) -> Optional[MarkedMessage]:
+    """Star or pin a message (or undo it) for this login only. None when the message
+    isn't in one of their chats. Pinning a fourth message in a chat unpins its oldest pin."""
+    marked = repository.mark_message(db, user_id, kind, message_id, starred, pinned)
+    if marked is None or not pinned:
+        return marked
+    pinned_here = sorted((m for m in repository.marks_for_user(db, user_id)
+                          if m.pinned_at is not None and m.chat == marked.chat),
+                         key=lambda m: m.pinned_at, reverse=True)
+    for old in pinned_here[PINS_PER_CHAT:]:
+        repository.mark_message(db, user_id, old.kind, old.message_id, pinned=False)
+    return marked
+
+
+def simulate(db: Session, phone: str, text: str, distributor_id: Optional[int] = None) -> SimulateResult:
     """/dev/simulate, the demo backup: a message typed as if the shop with this phone
-    number sent it from the app. It goes through handle_inbound exactly as the worker
-    runs it (the same conversation in Redis, the same orders), but the replies are
-    returned instead of being written into the shop's chat."""
+    number sent it from the app, to `distributor_id` (the distributor at the simulator).
+    It goes through handle_inbound exactly as the worker runs it (the same conversation
+    in Redis, the same orders), but the replies are returned instead of being written
+    into the shop's chat."""
     retailer = repository.retailer_for_phone(db, phone)
     user = repository.user_for_retailer(db, retailer.id) if retailer else None
     if user is None:
         return SimulateResult(replies=[NOT_REGISTERED], debug=SimulateDebug())
     msg = InboundMessage(message_id=f"sim-{uuid.uuid4()}", user_id=user.id, text=text.strip(),
-                         ts=datetime.now(timezone.utc))
+                         ts=datetime.now(timezone.utc), distributor_id=distributor_id)
     with capture() as sent:
         settled = handle_inbound(db, msg)
-    state = session.load_session(user.id)
+    state = session.load_session(user.id, repository.chat_scope(db, distributor_id))
     intent = settled or state.pending_intent
     named = [item.query for item in (intent.items if intent else []) if item.query]
     return SimulateResult(
@@ -144,8 +242,9 @@ def _respond(db: Session, retailer, state: ConversationState, intent: Intent) ->
     if intent.type is IntentType.confirm:
         return _confirm(db, retailer, state)
     if intent.type is IntentType.cancel:
+        waiting = state.pending_decision is not None
         state.stage, state.pending_decision = Stage.idle, None
-        return replies.CANCELLED[lang]
+        return replies.CANCELLED[lang] if waiting else replies.NOTED[lang]
     if intent.type is IntentType.reorder or (intent.type is IntentType.order and intent.items):
         return _quote(db, retailer, state, intent)
     if intent.type is IntentType.order:   # an order that named nothing: not understood
@@ -225,6 +324,9 @@ def _free_reply(db: Session, retailer, state: ConversationState, intent: Intent)
     reply = _model_reply(kind, lang, facts, intent.raw_text) or replies.fallback_reply(kind, facts, lang)
     if kind in (IntentType.greeting, IntentType.other) and state.stage is Stage.idle:
         state.stage = Stage.menu   # the reply offers *1* to repeat the last order
+    if kind is IntentType.price_query and facts.prices and state.stage is not Stage.awaiting_confirm:
+        state.offered = intent     # "haan" next orders what was just priced
+        reply = f"{reply}\n{replies.ORDER_NUDGE[lang]}"
     return reply
 
 
@@ -430,20 +532,45 @@ def _apply_answer(state: ConversationState, text: str) -> Optional[Intent]:
 def understand(text: str, state: ConversationState) -> Intent:
     """The retailer's message as an Intent: Groq first, the rules in menu.py when
     Groq is unavailable, slower than the timeout, or answers something unusable.
-    "haan" / "nahi" count as confirm / cancel only while an order is waiting (G2),
-    and a bare 1 repeats the last order right after a reply that offered it."""
+    "haan" confirms only while an order is waiting (G2), or orders what a price
+    answer just priced; with nothing waiting, "nahi" is only acknowledged. A bare 1
+    repeats the last order right after a reply that offered it.
+
+    Right after a price answer a plain yes or no is read by the rules, not Groq:
+    Groq is told "haan" confirms only a waiting order, so it reads this one as `other`."""
     if state.stage is Stage.menu and bare_number(text) == 1:
         return menu_parse(text, state)
-    try:
-        answer = llm.complete_json(prompts.INTENT_SYSTEM, prompts.intent_user_message(text, state.stage),
-                                   prompts.INTENT_SCHEMA, "intent")
-        intent = _intent_from_model(answer, text)
-    except (llm.LLMError, KeyError, TypeError, ValueError) as exc:  # pydantic's ValidationError is a ValueError
-        log.warning("intent model unavailable, using the rules fallback: %s", exc)
-        intent = menu_parse(text, state)
-    if intent.type in (IntentType.confirm, IntentType.cancel) and state.stage is not Stage.awaiting_confirm:
+    if state.offered is not None and (rules := menu_parse(text, state)).type in (IntentType.confirm,
+                                                                                 IntentType.cancel):
+        intent = rules
+    else:
+        try:
+            answer = llm.complete_json(prompts.INTENT_SYSTEM, prompts.intent_user_message(text, state.stage),
+                                       prompts.INTENT_SCHEMA, "intent")
+            intent = _intent_from_model(answer, text)
+        except (llm.LLMError, KeyError, TypeError, ValueError) as exc:  # pydantic's ValidationError is a ValueError
+            log.warning("intent model unavailable, using the rules fallback: %s", exc)
+            intent = menu_parse(text, state)
+    if intent.type is IntentType.confirm and state.stage is not Stage.awaiting_confirm:
+        if state.offered is not None and state.offered.items:   # "haan" to "Order karna ho to haan likhein"
+            return state.offered.model_copy(update={"type": IntentType.order, "raw_text": text})
         intent = intent.model_copy(update={"type": IntentType.other})
     return intent
+
+
+def _product_named(db: Session, intent: Intent, text: str) -> Intent:
+    """A message that is only a product name ("Dalda Cooking Oil 1L") is a price
+    question, even when Groq or the rules could not read it: the reply gives the
+    price and offers "haan" to order it. Only a name matched clearly enough to take
+    without asking counts, which chat ("haan", "salam", "theek hai") never is."""
+    unread = intent.type is IntentType.other or (
+        intent.type in (IntentType.order, IntentType.price_query) and not intent.items)
+    if not unread or not _has_letters(text) or len(text.split()) > PRODUCT_NAME_WORDS:
+        return intent
+    kept, _ = drop_unstocked(db, [IntentItem(query=text.strip())])
+    if not kept or kept[0].product_id is None:
+        return intent
+    return intent.model_copy(update={"type": IntentType.price_query, "items": kept})
 
 
 def _intent_from_model(answer: dict, text: str) -> Intent:

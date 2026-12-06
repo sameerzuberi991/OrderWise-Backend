@@ -4,6 +4,7 @@ The only file that loads sentence-transformers. The model, chosen for decision
 G10, is downloaded from Hugging Face on first use (about 470 MB) and cached.
 """
 import logging
+import threading
 import time
 from functools import lru_cache
 
@@ -12,6 +13,25 @@ log = logging.getLogger("orderwise.messaging")
 MODEL_NAME = "intfloat/multilingual-e5-small"
 DIMENSION = 384       # must match models.EMBEDDING_DIM and vector(384) in schema.sql
 PREFIX = "query: "    # e5 models expect it on both texts of a symmetric comparison
+
+_loading = threading.Lock()
+
+
+def preload() -> None:
+    """Start loading the model now, on its own thread, so the first chat message
+    that names a product does not wait for it (about 50 s on a laptop). The API
+    calls this at startup; a failure is logged and the model loads on first use."""
+    def load():
+        try:
+            _loaded()
+        except Exception:
+            log.warning("could not preload %s; it will load on first use", MODEL_NAME, exc_info=True)
+    threading.Thread(target=load, name="preload-embeddings", daemon=True).start()
+
+
+def _loaded():
+    with _loading:   # a message that comes in during the preload waits for it instead of loading a second copy
+        return get_model()
 
 
 @lru_cache
@@ -30,5 +50,5 @@ def embed(texts: list[str]) -> list[list[float]]:
     """One unit-length vector per text. Texts are compared in lower case."""
     if not texts:
         return []
-    vectors = get_model().encode([PREFIX + text.strip().lower() for text in texts], normalize_embeddings=True)
+    vectors = _loaded().encode([PREFIX + text.strip().lower() for text in texts], normalize_embeddings=True)
     return [[float(x) for x in vector] for vector in vectors]

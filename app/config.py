@@ -20,6 +20,19 @@ class Settings(BaseSettings):
     jwt_secret: str = DEV_JWT_SECRET
     jwt_expire_minutes: int = 60 * 24 * 7
 
+    # --- sign-up ---
+    # Distributors can sign up only with this code (a distributor login sees every shop).
+    # Blank = distributor sign-up is closed; retailers can always sign up.
+    distributor_signup_code: str = ""
+
+    # --- email (the sign-up codes) ---
+    # Blank SMTP_HOST outside production: the email is written to the API's log instead.
+    smtp_host: str = ""
+    smtp_port: int = 587          # 587 = STARTTLS, 465 = TLS from the start
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""           # blank = SMTP_USER
+
     # --- web app origins allowed by CORS, comma-separated ---
     cors_origins: str = "http://localhost:5173"
 

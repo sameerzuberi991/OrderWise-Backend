@@ -116,7 +116,7 @@ UNPAID_DELIVERIES = 2           # the latest deliveries per retailer are still o
 
 
 def wipe(db: Session) -> None:
-    for model in (m.Message, m.Reminder, m.ReconciliationResult, m.InvoiceLine, m.Invoice, m.KhataEntry, m.DecisionTrace,
+    for model in (m.MessageMark, m.AssistantMessage, m.Message, m.DirectMessage, m.Reminder, m.ReconciliationResult, m.InvoiceLine, m.Invoice, m.KhataEntry, m.DecisionTrace,
                   m.Offer, m.ProductAlias, m.OrderItem, m.Order, m.User, m.Product, m.Retailer):
         db.execute(delete(model))
     db.flush()

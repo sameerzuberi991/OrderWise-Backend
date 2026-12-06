@@ -1,4 +1,6 @@
 """app.messaging.embeddings with stand-in models: nothing is downloaded."""
+import logging
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +29,31 @@ def test_texts_are_compared_lower_case_with_the_e5_prefix(monkeypatch):
 def test_nothing_to_embed_loads_no_model(monkeypatch):
     monkeypatch.setattr(embeddings, "get_model", lambda: pytest.fail("the model was loaded"))
     assert embeddings.embed([]) == []
+
+
+def test_preload_loads_the_model_on_its_own_thread(monkeypatch):
+    loaded_on = []
+    done = threading.Event()
+
+    def load():
+        loaded_on.append(threading.current_thread().name)
+        done.set()
+    monkeypatch.setattr(embeddings, "get_model", load)
+    embeddings.preload()
+    assert done.wait(5)
+    assert loaded_on == ["preload-embeddings"]
+
+
+def test_a_failed_preload_is_logged_and_nothing_else(monkeypatch, caplog):
+    def broken():
+        raise OSError("no internet to download the model")
+    monkeypatch.setattr(embeddings, "get_model", broken)
+    with caplog.at_level(logging.WARNING, logger="orderwise.messaging"):
+        embeddings.preload()
+        for thread in threading.enumerate():
+            if thread.name == "preload-embeddings":
+                thread.join(5)
+    assert "could not preload" in caplog.text
 
 
 def test_the_same_text_gives_the_same_unit_vector():

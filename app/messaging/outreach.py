@@ -33,17 +33,19 @@ def send_proactive(db: Session, retailer, text: str, decision: Optional[Decision
     if user is None:
         log.info("not messaging retailer %s: no app login", retailer.id)
         return None
-    result = send_message(user.id, text, db=db)
+    # Into the chat the shop used last (else the house distributor's), where "haan" answers it.
+    partner = repository.chat_partner(db, user.id)
+    result = send_message(user.id, text, db=db, distributor_id=partner)
     log.info("proactive message to retailer %s: %s", retailer.id, "sent" if result.ok else f"failed ({result.error})")
     if result.ok and decision is not None and decision.items:
-        _await_confirm(user.id, decision)
+        _await_confirm(user.id, decision, repository.chat_scope(db, partner))
     return result
 
 
-def _await_confirm(user_id: int, decision: Decision) -> None:
-    state = session.load_session(user_id)
+def _await_confirm(user_id: int, decision: Decision, scope: Optional[int] = None) -> None:
+    state = session.load_session(user_id, scope)
     if state.stage not in (Stage.idle, Stage.menu):
         log.info("user %s is mid-conversation (%s): the reminder's quote is not kept", user_id, state.stage.value)
         return
     state.stage, state.pending_decision = Stage.awaiting_confirm, decision
-    session.save_session(user_id, state)
+    session.save_session(user_id, state, scope)

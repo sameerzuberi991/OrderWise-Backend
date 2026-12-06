@@ -9,6 +9,8 @@ os.environ.update({
     "GROQ_API_KEY": "",  # never call Groq from tests, even with a key in .env
     "ANTHROPIC_API_KEY": "",        # ... nor Claude
     "LLM_PROVIDERS": "groq",
+    "SMTP_HOST": "",                # never send email from tests, even with Gmail set in .env
+    "DISTRIBUTOR_SIGNUP_CODE": "",  # tests set their own
     "JWT_SECRET": "test-secret-test-secret-test-secret-0000",
     "UPLOAD_DIR": tempfile.mkdtemp(prefix="orderwise-uploads-"),
 })

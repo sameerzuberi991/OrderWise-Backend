@@ -45,10 +45,11 @@ def priced(intent: Intent, discount: Decimal = Decimal(0)) -> Decision:
 
 
 @pytest.fixture()
-def known_shop(monkeypatch):
+def known_shop(monkeypatch, catalogue):
     """Only login USER (phone SHOP_PHONE) belongs to a shop. The engine, the khata and
     placing an order are stood in for, and what they were given is recorded on the
-    returned object."""
+    returned object. Product names come from the stand-in `catalogue`, which matches
+    nothing unless the test fills it."""
     shop = SimpleNamespace(decided=[], placed=[], last_order=[], balance=Decimal("12500.00"),
                            stock={20: 1000, 11: 1000})
     monkeypatch.setattr(repository, "retailer_for_user", lambda db, user_id: SHOP if user_id == USER else None)
@@ -509,6 +510,81 @@ def test_nahi_drops_the_quote(known_shop, catalogue):
     assert load_session(USER).pending_decision is None
 
 
+def test_haan_after_a_price_answer_orders_it_asking_how_many_first(known_shop, catalogue):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    say("surf ka rate?")
+    assert sender.outbox[-1]["text"].endswith("\nOrder karna ho to *haan* likhein.")
+    assert say("haan", 2) is None                        # it asks how many before quoting
+    assert sender.outbox[-1]["text"].startswith("Surf Excel 1kg: ek carton mein 12 piece hain. Kitne carton chahiye?")
+    say("2", 3)
+    assert load_session(USER).pending_decision.price == Decimal(18720)   # 24 pieces at Rs 780
+    say("haan", 4)
+    assert [d.price for d in known_shop.placed] == [Decimal(18720)]
+
+
+@pytest.mark.parametrize("groq", [None, {"type": "other", "language": "en", "items": []},
+                                  {"type": "order", "language": "en", "items": []}])
+def test_a_message_that_is_only_a_product_name_gets_its_price_then_haan_orders_it(
+        known_shop, catalogue, monkeypatch, groq):
+    catalogue["Surf Excel 1kg"] = [found(SURF.id, 1.0, SURF.name), found(SYRUP.id, 0.84, SYRUP.name)]
+    if groq:   # Groq could not read it either; None: Groq is off and the rules find no quantity
+        groq_says(monkeypatch, groq)
+    say("Surf Excel 1kg")
+    assert known_shop.decided[0].items[0].product_id == SURF.id
+    assert "Rs 780" in sender.outbox[-1]["text"]
+    assert sender.outbox[-1]["text"].endswith("\nReply *haan* to order it.")
+    # Groq, told "haan" confirms only a waiting order, reads it as other here; the rules decide instead
+    groq_says(monkeypatch, {"type": "other", "language": "roman_ur", "items": []})
+    assert say("haan", 2) is None                        # how many cartons?
+    assert load_session(USER).pending_ask.kind == "cartons"
+    say("2", 3)
+    assert load_session(USER).pending_decision.price == Decimal(18720)
+    groq_says(monkeypatch, {"type": "confirm", "language": "roman_ur", "items": []})   # a quote waits now
+    say("haan", 4)
+    assert [d.price for d in known_shop.placed] == [Decimal(18720)]
+
+
+@pytest.mark.parametrize("text", ["salam", "theek hai", "2", "I need a doctor"])
+def test_chat_that_matches_no_product_clearly_stays_not_understood(known_shop, catalogue, text):
+    catalogue[text] = [found(SURF.id, 0.87, SURF.name), found(SYRUP.id, 0.85, SYRUP.name)]
+    say(text)
+    assert known_shop.decided == []
+    assert load_session(USER).offered is None
+
+
+def test_a_long_message_is_not_read_as_a_product_name(known_shop, catalogue):
+    text = "kal wala maal abhi tak nahi aaya surf excel"
+    catalogue[text] = [found(SURF.id, 0.95, SURF.name)]
+    say(text)
+    assert known_shop.decided == []
+
+
+def test_haan_after_a_price_with_an_amount_quotes_that_amount(known_shop, catalogue, monkeypatch):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    groq_says(monkeypatch, {"type": "price_query", "language": "en",
+                            "items": [{"query": "surf", "qty": 2, "unit": "carton"}]})
+    say("2 carton surf ka kitna banega?")
+    groq_says(monkeypatch, {"type": "confirm", "language": "en", "items": []})
+    say("yes", 2)
+    assert load_session(USER).pending_decision.price == Decimal(18720)
+    assert known_shop.placed == []                       # quoted, waiting for its own "haan"
+
+
+def test_the_price_answers_haan_counts_for_the_next_message_only(known_shop, catalogue):
+    catalogue["surf"] = [found(SURF.id, 0.97, SURF.name)]
+    say("surf ka rate?")
+    say("salam", 2)
+    say("haan", 3)
+    assert known_shop.decided == [known_shop.decided[0]]   # only the price answer was priced
+    assert load_session(USER).pending_ask is None
+
+
+def test_nahi_with_nothing_waiting_is_acknowledged(known_shop, monkeypatch):
+    groq_says(monkeypatch, {"type": "cancel", "language": "roman_ur", "items": []})
+    say("nahi")
+    assert sender.outbox[-1]["text"] == "Theek hai. Kuch aur chahiye ho to bata dein."
+
+
 def test_haan_with_no_quote_says_nothing_is_waiting(known_shop):
     save_session(USER, ConversationState(stage=Stage.awaiting_confirm, language=Language.en))
     handle_inbound(DB, inbound(text="yes"))
@@ -620,7 +696,8 @@ def test_a_price_question_is_quoted_by_the_engine_for_one_piece_and_never_kept(k
     handle_inbound(DB, inbound(text="surf rate?"))
     [quoted] = known_shop.decided
     assert quoted.type is IntentType.order and quoted.items[0].qty == Decimal(1)
-    assert sender.outbox[-1]["text"] == "Today's rates:\nSurf Excel 1kg: Rs 780 a piece, Rs 9,360 for a carton of 12"
+    assert sender.outbox[-1]["text"] == ("Today's rates:\nSurf Excel 1kg: Rs 780 a piece, Rs 9,360 for a carton of 12"
+                                         "\nReply *haan* to order it.")
     assert load_session(USER).pending_decision is None
 
 
@@ -629,7 +706,7 @@ def test_a_price_question_with_an_amount_gives_its_total(known_shop, catalogue, 
     groq_says(monkeypatch, {"type": "price_query", "language": "en",
                             "items": [{"query": "surf", "qty": 2, "unit": "carton"}]})
     handle_inbound(DB, inbound(text="2 carton surf ka kitna banega?"))
-    assert sender.outbox[-1]["text"].endswith("Rs 9,360 for a carton of 12 (24 pcs: Rs 18,720)")
+    assert "Rs 9,360 for a carton of 12 (24 pcs: Rs 18,720)\n" in sender.outbox[-1]["text"]
 
 
 def test_haggling_over_a_waiting_quote_uses_its_prices(known_shop, catalogue, monkeypatch):
