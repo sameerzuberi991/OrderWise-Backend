@@ -17,6 +17,16 @@ def process_inbound(msg: dict) -> None:
 
 
 @celery_app.task
+def process_note(user_id: int, note_id: int, text: str) -> None:
+    """One new note in a login's assistant chat."""
+    from app.db import SessionLocal
+    from app.messaging.assistant import handle_note
+
+    with SessionLocal() as db:
+        handle_note(db, user_id, note_id, text)
+
+
+@celery_app.task
 def refresh_aliases() -> int:
     """Embed the product aliases that have no vector yet; returns how many. Run it
     after `python -m app.seed` or after adding products:

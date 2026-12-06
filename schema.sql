@@ -237,6 +237,88 @@ create table if not exists messages (
 );
 create index if not exists idx_messages_user on messages (user_id, id desc);
 
+-- ---- sign-up with an emailed code (Unaiza, 6 Dec 2026) --------------------
+-- users.pin_hash holds the PIN of a seeded login or the password of a signed-up one.
+alter table users add column if not exists email text;                 -- lower case
+alter table users add column if not exists email_verified_at timestamptz;
+create unique index if not exists idx_users_email on users (email);
+-- A sign-up waiting for its code. Becomes a user (and, for a retailer, a shop)
+-- only once the code is confirmed; nothing is claimed before that.
+create table if not exists pending_signups (
+  id            uuid primary key default gen_random_uuid(),
+  email         text not null,
+  phone         text not null,                -- normalised, e.g. 923001234567
+  name          text not null,
+  role          text not null check (role in ('retailer', 'distributor')),
+  password_hash text not null,
+  code_hash     text not null,
+  attempts      integer not null default 0,   -- wrong codes since the last one was sent
+  sent_at       timestamptz not null,
+  expires_at    timestamptz not null,
+  created_at    timestamptz not null default now()
+);
+create index if not exists idx_pending_signups_email on pending_signups (email);
+
+-- ---- a shop chats with the distributor it picks (Unaiza, 6 Dec 2026) -------
+-- The ordering agent answers each chat for that distributor; the distributor can read it.
+alter table messages add column if not exists distributor_id bigint references users(id) on delete set null;
+-- Chats from before this named no distributor: they were with the first one.
+update messages set distributor_id = (select min(id) from users where role = 'distributor' and active)
+  where distributor_id is null;
+create index if not exists idx_messages_chat on messages (user_id, distributor_id, id desc);
+create index if not exists idx_messages_inbox on messages (distributor_id, retailer_id, id desc);
+
+-- ---- distributors chat too (Unaiza, 6 Dec 2026) --------------------------
+-- A distributor writes in a shop's chat alongside the ordering agent: author_id is the
+-- distributor login that typed an 'out' message; NULL = the agent (or a job) wrote it.
+alter table messages add column if not exists author_id bigint references users(id) on delete set null;
+-- Distributor-to-distributor chats: people writing to people, no agent.
+create table if not exists direct_messages (
+  id           bigint generated always as identity primary key,
+  sender_id    bigint not null references users(id) on delete cascade,
+  recipient_id bigint not null references users(id) on delete cascade,
+  body         text not null,
+  client_id    text,                  -- the app's id for the message; a retry is stored once
+  created_at   timestamptz not null default now(),
+  read_at      timestamptz,           -- when the recipient opened it
+  unique (sender_id, client_id)
+);
+create index if not exists idx_direct_messages_sent on direct_messages (sender_id, recipient_id, id desc);
+create index if not exists idx_direct_messages_received on direct_messages (recipient_id, sender_id, id desc);
+
+-- ---- the assistant chat, stars, pins and forwarding (Unaiza, 6 Dec 2026) -------
+-- A message forwarded from another chat says so.
+alter table messages        add column if not exists forwarded boolean not null default false;
+alter table direct_messages add column if not exists forwarded boolean not null default false;
+-- Each login's own chat with its assistant: notes, reminders, questions about the notes.
+create table if not exists assistant_messages (
+  id          bigint generated always as identity primary key,
+  user_id     bigint not null references users(id) on delete cascade,
+  direction   text not null check (direction in ('in', 'out')),   -- in = the user, out = the assistant
+  body        text not null,
+  client_id   text,                 -- the app's id for a message it sent; a retry is stored once
+  created_at  timestamptz not null default now(),
+  forwarded   boolean not null default false,
+  remind_at   timestamptz,          -- a note that asked for a reminder: when ...
+  remind_text text,                 -- ... and what to say
+  reminded_at timestamptz,          -- set once the reminder has gone
+  unique (user_id, client_id)
+);
+create index if not exists idx_assistant_messages_chat on assistant_messages (user_id, id desc);
+create index if not exists idx_assistant_messages_due on assistant_messages (remind_at)
+  where remind_at is not null and reminded_at is null;
+-- Starred and pinned messages, per login (the other side of a chat doesn't see them).
+-- kind names the table: shop = messages, peer = direct_messages, assistant = assistant_messages.
+create table if not exists message_marks (
+  id         bigint generated always as identity primary key,
+  user_id    bigint not null references users(id) on delete cascade,
+  kind       text not null check (kind in ('shop', 'peer', 'assistant')),
+  message_id bigint not null,
+  starred_at timestamptz,
+  pinned_at  timestamptz,
+  unique (user_id, kind, message_id)
+);
+
 -- ---- lock the tables to the server -------------------------------------
 -- Supabase exposes the public schema through its web API. Row level security
 -- with no policies means only the server (service key, or the direct Postgres
@@ -255,5 +337,9 @@ alter table invoice_lines          enable row level security;
 alter table reconciliation_results enable row level security;
 alter table reminders              enable row level security;
 alter table messages               enable row level security;
+alter table pending_signups        enable row level security;
+alter table direct_messages        enable row level security;
+alter table assistant_messages     enable row level security;
+alter table message_marks          enable row level security;
 -- Make the view obey the caller's permissions, not its owner's.
 alter view khata_balances set (security_invoker = true);

@@ -194,13 +194,15 @@ def test_the_socket_needs_a_valid_token_in_its_first_frame(client, db):
             assert closed.value.code == 4401
 
 
-def test_the_socket_is_for_retailers(client, db):
+def test_a_distributor_listens_on_the_socket_but_sends_over_post(client, db):
     distributor = db.scalar(select(User).where(User.role == "distributor"))
     with client.websocket_connect("/messages/ws") as ws:
         ws.send_json({"type": "auth", "token": create_access_token(distributor.id, "distributor")})
-        with pytest.raises(WebSocketDisconnect) as closed:
-            ws.receive_json()
-        assert closed.value.code == 4403
+        assert ws.receive_json() == {"type": "ready"}
+        ws.send_json({"type": "send", "id": "m-12345678", "text": "hi"})
+        error = ws.receive_json()
+        assert (error["type"], error["id"]) == ("error", "m-12345678") and "POST" in error["error"]
+    assert db.scalar(select(func.count()).select_from(Message)) == 0
 
 
 def test_a_message_sent_on_the_socket_is_acked_and_the_reply_arrives_live(client, catalogue, real_send):
@@ -231,6 +233,21 @@ def test_a_bad_frame_gets_an_error_and_the_socket_stays_open(client, catalogue):
         ws.send_json({"type": "send", "id": "x", "text": "hi"})
         error = ws.receive_json()
         assert (error["type"], error["id"]) == ("error", "x") and "id must be" in error["error"]
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
+
+
+def test_a_send_that_fails_on_the_server_gets_an_error_and_the_socket_stays_open(client, catalogue, monkeypatch):
+    def unreachable(*args, **kwargs):
+        raise ConnectionError("Redis is down")
+    monkeypatch.setattr("app.routers.messages.accept_message", unreachable)
+    user = shop_login(catalogue)
+    with client.websocket_connect("/messages/ws") as ws:
+        ws.send_json({"type": "auth", "token": create_access_token(user.id, "retailer")})
+        assert ws.receive_json() == {"type": "ready"}
+        ws.send_json({"type": "send", "id": "m-1", "text": "hi"})
+        error = ws.receive_json()
+        assert (error["type"], error["id"]) == ("error", "m-1") and "Redis" not in error["error"]
         ws.send_json({"type": "ping"})
         assert ws.receive_json() == {"type": "pong"}
 

@@ -88,8 +88,27 @@ class User(Base):
     name: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(Text)  # retailer | distributor
     retailer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("retailers.id", ondelete="CASCADE"))
-    pin_hash: Mapped[str] = mapped_column(Text)
+    pin_hash: Mapped[str] = mapped_column(Text)  # the PIN (seeded logins) or the password (signed up), hashed
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    email: Mapped[Optional[str]] = mapped_column(Text, unique=True)  # lower case; set by sign-up
+    email_verified_at: Mapped[Optional[datetime]] = mapped_column(Timestamp)
+
+
+class PendingSignup(Base):
+    """A sign-up waiting for its emailed code. It becomes a User (and, for a retailer,
+    a Retailer) only once the code is confirmed, so nothing is claimed before that."""
+    __tablename__ = "pending_signups"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(Text, index=True)  # lower case
+    phone: Mapped[str] = mapped_column(Text)              # normalised: 923001234567
+    name: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text)               # retailer | distributor
+    password_hash: Mapped[str] = mapped_column(Text)
+    code_hash: Mapped[str] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)  # wrong codes entered since the last one was sent
+    sent_at: Mapped[datetime] = mapped_column(Timestamp)       # when the current code was emailed
+    expires_at: Mapped[datetime] = mapped_column(Timestamp)
     created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
 
 
@@ -211,7 +230,58 @@ class Message(Base):
     id: Mapped[int] = mapped_column(PK, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     retailer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("retailers.id", ondelete="CASCADE"))
-    direction: Mapped[str] = mapped_column(Text)  # in = from the retailer, out = from the agent
+    direction: Mapped[str] = mapped_column(Text)  # in = from the retailer, out = from the distributor's side
+    # The distributor the chat is with (a distributor login); the agent answers for them.
+    distributor_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Who typed an "out" message: the distributor login, when they wrote it themselves; NULL = the agent (or a job).
+    author_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     body: Mapped[str] = mapped_column(Text)
     client_id: Mapped[Optional[str]] = mapped_column(Text)  # the app's id for a message it sent; unique per login
     created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    forwarded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # forwarded from another chat
+
+
+class DirectMessage(Base):
+    """One message between two distributor logins. No agent in these chats."""
+    __tablename__ = "direct_messages"
+    __table_args__ = (UniqueConstraint("sender_id", "client_id"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    recipient_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    body: Mapped[str] = mapped_column(Text)
+    client_id: Mapped[Optional[str]] = mapped_column(Text)  # the app's id for the message; a retry is stored once
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    read_at: Mapped[Optional[datetime]] = mapped_column(Timestamp)  # when the recipient opened it
+    forwarded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class AssistantMessage(Base):
+    """One message in a login's own chat with its assistant: notes the user keeps,
+    reminders, questions about their notes, and the assistant's answers. Only that
+    login sees it."""
+    __tablename__ = "assistant_messages"
+    __table_args__ = (UniqueConstraint("user_id", "client_id"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    direction: Mapped[str] = mapped_column(Text)  # in = the user wrote it, out = the assistant
+    body: Mapped[str] = mapped_column(Text)
+    client_id: Mapped[Optional[str]] = mapped_column(Text)  # the app's id for a message it sent
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    forwarded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # A note that asked for a reminder: when, and what to say. reminded_at is set once it has gone.
+    remind_at: Mapped[Optional[datetime]] = mapped_column(Timestamp, index=True)
+    remind_text: Mapped[Optional[str]] = mapped_column(Text)
+    reminded_at: Mapped[Optional[datetime]] = mapped_column(Timestamp)
+
+
+class MessageMark(Base):
+    """A message one login starred or pinned. Marks are personal: the other side of the
+    chat doesn't see them. `kind` says which table the message is in."""
+    __tablename__ = "message_marks"
+    __table_args__ = (UniqueConstraint("user_id", "kind", "message_id"),)
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(Text)  # shop = messages, peer = direct_messages, assistant = assistant_messages
+    message_id: Mapped[int] = mapped_column(PK)
+    starred_at: Mapped[Optional[datetime]] = mapped_column(Timestamp)
+    pinned_at: Mapped[Optional[datetime]] = mapped_column(Timestamp)

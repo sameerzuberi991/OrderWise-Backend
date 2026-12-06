@@ -85,7 +85,8 @@ def menu_parse(text: str, state: ConversationState) -> Intent:
     def intent(kind: IntentType, items: list[IntentItem] = ()) -> Intent:
         return Intent(type=kind, items=list(items), language=language, raw_text=text)
 
-    if state.stage is Stage.awaiting_confirm and (answer := _yes_or_no(words)):
+    # yes / no: while a quote waits, or right after a price answer that offered "haan" to order
+    if (state.stage is Stage.awaiting_confirm or state.offered is not None) and (answer := _yes_or_no(words)):
         return intent(answer)
     if state.stage is Stage.menu and words == [MENU_REORDER]:
         return intent(IntentType.reorder)

@@ -117,6 +117,39 @@ NOTHING_PRICED = {Language.en: "Sorry, none of these items can be ordered right 
                   Language.ur: "معذرت، ان میں سے کوئی آئٹم ابھی آرڈر نہیں ہو سکتا۔"}
 NO_LAST_ORDER = {Language.en: "You have no previous order yet.", Language.roman_ur: "Aap ka koi pichla order nahi hai.",
                  Language.ur: "آپ کا کوئی پچھلا آرڈر نہیں ہے۔"}
+# Under a price answer: "haan" next orders what was priced (asking how many when no amount was given).
+ORDER_NUDGE = {Language.en: "Reply *haan* to order it.", Language.roman_ur: "Order karna ho to *haan* likhein.",
+               Language.ur: "آرڈر کرنا ہو تو *ہاں* لکھیں۔"}
+# "nahi" with nothing waiting (often an answer to the distributor writing in the chat).
+NOTED = {Language.en: "OK. Message me whenever you need something.",
+         Language.roman_ur: "Theek hai. Kuch aur chahiye ho to bata dein.",
+         Language.ur: "ٹھیک ہے۔ کچھ اور چاہیے ہو تو بتا دیں۔"}
+
+# ---- the assistant chat (each login's own notes and reminders)
+REMINDER_SET = {Language.en: "OK, I'll remind you {when}: {what}",
+                Language.roman_ur: "Theek hai, aapko {when} yaad dila diya jayega: {what}",
+                Language.ur: "ٹھیک ہے، آپ کو {when} یاد دلا دیا جائے گا: {what}"}
+REMINDER_NO_TIME = {
+    Language.en: "When should I remind you? Write the time too, for example: *remind me tomorrow at 10 to call Al-Noor*.",
+    Language.roman_ur: "Kab yaad dilana hai? Waqt bhi likhein, jaise: *kal 10 baje yaad dilana Al-Noor ko call karna*.",
+    Language.ur: "کب یاد دلانا ہے؟ وقت بھی لکھیں، جیسے: *کل 10 بجے یاد دلانا النور کو کال کرنی ہے*۔"}
+REMINDER_DUE = {Language.en: "⏰ *Reminder:* {what}", Language.roman_ur: "⏰ *Yaad dihani:* {what}",
+                Language.ur: "⏰ *یاد دہانی:* {what}"}
+REMINDERS_HEAD = {Language.en: "Your reminders:", Language.roman_ur: "Aapke reminders:",
+                  Language.ur: "آپ کی یاد دہانیاں:"}
+NO_REMINDERS = {Language.en: "You have no reminders coming up. To set one, write for example: "
+                             "*remind me at 5pm to collect payment*.",
+                Language.roman_ur: "Abhi koi reminder nahi hai. Naya lagane ke liye likhein, jaise: "
+                                   "*shaam 5 baje yaad dilana payment leni hai*.",
+                Language.ur: "ابھی کوئی یاد دہانی نہیں ہے۔ نئی کے لیے لکھیں، جیسے: *شام 5 بجے یاد دلانا پیمنٹ لینی ہے*۔"}
+FROM_NOTES = {Language.en: "From your notes:", Language.roman_ur: "Aapke notes mein yeh mila:",
+              Language.ur: "آپ کے نوٹس میں یہ ملا:"}
+NOT_IN_NOTES = {Language.en: "I couldn't find that in your notes.",
+                Language.roman_ur: "Yeh aapke notes mein nahi mila.",
+                Language.ur: "یہ آپ کے نوٹس میں نہیں ملا۔"}
+TODAY = {Language.en: "today at {time}", Language.roman_ur: "aaj {time}", Language.ur: "آج {time}"}
+TOMORROW = {Language.en: "tomorrow at {time}", Language.roman_ur: "kal {time}", Language.ur: "کل {time}"}
+ON_DAY = {Language.en: "on {day} at {time}", Language.roman_ur: "{day} ko {time}", Language.ur: "{day} کو {time}"}
 
 # ---------------------------------------------------------------- fixed replies when Groq can't write one
 MENU = {   # *1* is read as "repeat my last order" on the next message (Stage.menu)

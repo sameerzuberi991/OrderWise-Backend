@@ -59,11 +59,12 @@ class SimulateRequest(BaseModel):
 
 
 @router.post("/simulate", response_model=SimulateResult)
-def simulate_message(body: SimulateRequest, db: Session = Depends(get_db)):
+def simulate_message(body: SimulateRequest, db: Session = Depends(get_db),
+                     user=Depends(require_role("distributor"))):
     """Unaiza: type a retailer's chat message and see the agent's replies and what it
-    understood. Same path as a real message (same conversation, same orders); nothing is
-    written into the retailer's chat. The demo backup."""
-    return simulate(db, body.phone, body.text)
+    understood. Same path as a real message to this distributor (same conversation, same
+    orders); nothing is written into the retailer's chat. The demo backup."""
+    return simulate(db, body.phone, body.text, distributor_id=user.id)
 
 
 # ---------------------------------------------------------------- demo login (TEMPORARY)

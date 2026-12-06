@@ -28,6 +28,8 @@ FORBIDDEN = {
     "app/routers/messages.py": SQL | REDIS | HTTP | LLM | (DATA - {"app.db"}),
     "app/messaging/__init__.py": WEB | SQL | REDIS | HTTP | LLM,
     "app/messaging/service.py": WEB | SQL | REDIS | HTTP | LLM | {"app.db", "app.routers"},
+    # Each login's assistant chat: a service like the ordering agent, no SQL or Redis of its own.
+    "app/messaging/assistant.py": WEB | SQL | REDIS | HTTP | LLM | {"app.db", "app.routers", "app.messaging.service"},
     "app/messaging/menu.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.messaging.service", "app.routers"},
     "app/messaging/replies.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.messaging.service", "app.routers"},
     "app/messaging/prompts.py": WEB | SQL | REDIS | HTTP | LLM | DATA | {"app.messaging.service",
@@ -58,7 +60,7 @@ FORBIDDEN = {path: rules if path == "app/messaging/embeddings.py" else rules | M
 # Exceptions. These may name the Session type on a `db` parameter; the
 # queries themselves live in repository.py.
 ALLOWED = {path: {"sqlalchemy.orm.Session"} for path in (
-    "app/messaging/service.py", "app/messaging/ingest.py", "app/messaging/outreach.py", "app/messaging/sender.py",
+    "app/messaging/service.py", "app/messaging/assistant.py", "app/messaging/ingest.py", "app/messaging/outreach.py", "app/messaging/sender.py",
     "app/routers/messages.py")}
 
 

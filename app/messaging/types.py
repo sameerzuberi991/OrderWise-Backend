@@ -22,15 +22,109 @@ class InboundMessage(BaseModel):
     user_id: int         # the app login that sent it (users.id): the identity, not a phone number
     text: str
     ts: datetime         # when the server received it, UTC
+    distributor_id: Optional[int] = None   # the distributor the chat is with; None = the house distributor
 
 
 class ChatMessage(BaseModel):
-    """A stored chat message, as the app shows it (both directions)."""
+    """A stored message in a shop's chat with a distributor, as the app shows it."""
     id: int
     client_id: Optional[str] = None   # the app's id, for messages the app sent
-    direction: Literal["in", "out"]   # in = from the retailer, out = from the agent
+    direction: Literal["in", "out"]   # in = from the retailer, out = from the distributor's side
     text: str
     created_at: datetime
+    distributor_id: Optional[int] = None   # the distributor the chat is with
+    retailer_id: Optional[int] = None      # the shop the chat is with
+    author_id: Optional[int] = None        # "out" typed by the distributor themselves; None = the assistant
+    forwarded: bool = False                # forwarded from another chat
+
+
+class Contact(BaseModel):
+    """A distributor to chat with."""
+    id: int        # the distributor's login (users.id)
+    name: str
+    phone: str
+
+
+class Conversation(BaseModel):
+    """One of a shop's chats: the distributor and the latest message."""
+    distributor: Contact
+    last_message: ChatMessage
+
+
+class ShopContact(BaseModel):
+    """A shop a distributor can chat with (it has an app login)."""
+    retailer_id: int
+    name: str
+    phone: str
+    area: str
+
+
+class InboxEntry(ShopContact):
+    """One shop in a distributor's chats, with the latest message."""
+    last_message: ChatMessage
+
+
+class PeerMessage(BaseModel):
+    """A message between two distributors."""
+    id: int
+    client_id: Optional[str] = None
+    sender_id: int
+    recipient_id: int
+    text: str
+    created_at: datetime
+    read_at: Optional[datetime] = None   # when the recipient opened it
+    forwarded: bool = False
+
+
+class PeerChat(BaseModel):
+    """One of a distributor's chats with another distributor, with the latest message."""
+    distributor: Contact
+    last_message: PeerMessage
+
+
+class AssistantMessage(BaseModel):
+    """A message in a login's own chat with its assistant (notes and reminders)."""
+    id: int
+    client_id: Optional[str] = None
+    direction: Literal["in", "out"]          # in = the user wrote it, out = the assistant
+    text: str
+    created_at: datetime
+    forwarded: bool = False
+    remind_at: Optional[datetime] = None     # a note that set a reminder: when it goes
+    reminded_at: Optional[datetime] = None   # ... and when it went
+
+
+class NoteReminder(BaseModel):
+    """What the assistant made of a note that asks to be reminded."""
+    at: Optional[datetime] = None   # None: the note gave no time we could read
+    what: str
+
+
+MessageKind = Literal["shop", "peer", "assistant"]   # the table: messages, direct_messages, assistant_messages
+
+
+class ChatRef(BaseModel):
+    """A chat as the person looking at it names it: their assistant, a shop (retailer
+    id, for a distributor) or a distributor (login id, for a shop or another distributor)."""
+    kind: Literal["assistant", "shop", "distributor"]
+    id: Optional[int] = None   # None for the assistant
+
+
+class MarkedMessage(BaseModel):
+    """A message this login starred or pinned, with enough to show and open it."""
+    kind: MessageKind
+    message_id: int
+    chat: ChatRef
+    chat_name: str
+    text: str
+    created_at: datetime    # when the message was written
+    mine: bool              # this login wrote it
+    forwarded: bool = False
+    starred_at: Optional[datetime] = None   # None = not starred
+    pinned_at: Optional[datetime] = None    # None = not pinned
+
+
+ASSISTANT_NAME = "My Assistant"   # each login's own chat for notes and reminders
 
 
 class ProductMatch(BaseModel):
@@ -116,3 +210,4 @@ class ConversationState(BaseModel):
     last_inbound_at: Optional[datetime] = None  # the latest message; kept for analytics until G9 is settled
     pending_intent: Optional[Intent] = None     # awaiting_clarify: the order being worked out ...
     pending_ask: Optional[Ask] = None           # ... and the question it is waiting on
+    offered: Optional[Intent] = None            # what the last reply priced: a "haan" next orders it
